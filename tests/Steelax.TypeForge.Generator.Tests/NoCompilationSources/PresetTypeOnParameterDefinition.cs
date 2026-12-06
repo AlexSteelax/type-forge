@@ -10,12 +10,12 @@ namespace Steelax.TypeForge.Generator.Tests
     {
         [ConstructFor]
         [StepWith(0, "Warm")]
-        static Fuse<(TKey, THasher)> Build<TKey, [StepFor(0), Preset(typeof(RestrictedStruct<>))] THasher>(
-            Fuse<TKey> left,
+        static Context<(TKey, THasher)> Build<TKey, [StepFor(0), Preset(typeof(RestrictedStruct<>))] THasher>(
+            Context<TKey> left,
             [StepFor(0), Preset(typeof(RestrictedStruct<>))] IFactory<TKey, THasher> warmFactory)
             where THasher : struct, IRestrictedStruct<TKey>
         {
-            return new Fuse<(TKey, THasher)>(true);
+            return new Context<(TKey, THasher)>(true);
         }
     }
 }

@@ -12,22 +12,22 @@ namespace Steelax.TypeForge.Generator.Tests
         [ConstructFor]
         [StepWith(0, "PartitionBy")]
     
-        static Fuse<(TKey, TValue)> Create<TValue, TKey>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue)> Create<TValue, TKey>(
+            Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options)
         {
-            return new Fuse<(TKey, TValue)>(true);
+            return new Context<(TKey, TValue)>(true);
         }
 
         [ConstructFor(inherit = true)]
-        static Fuse<(TKey, TValue, TWarm)> Execute<TValue, TKey, TWarm>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue, TWarm)> Execute<TValue, TKey, TWarm>(
+            Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             CustomOptions options,
             IFactory<TKey, TValue, TWarm> warmFactory)
         {
-            return new Fuse<(TKey, TValue, TWarm)>(true);
+            return new Context<(TKey, TValue, TWarm)>(true);
         }
     }
 }

@@ -13,6 +13,7 @@ internal static class TypeForgeAnalyzer
     private const string StepForAttr = "StepForAttribute";
     private const string StepWithAttr = "StepWithAttribute";
     private const string PresetAttr = "PresetAttribute";
+    private const string InternalPrefix = "Internal";
 
     public const string BuilderAttributeFullyQualified = "Steelax.TypeForge.TypeForgeBuilderAttribute";
 
@@ -79,12 +80,9 @@ internal static class TypeForgeAnalyzer
             .OrderBy(static o => o)
             .ToArray();
 
-        uint? buildOrder = stageOrders.Length == 0 ? null : stageOrders[stageOrders.Length - 1];
-
         // Validate [StepWith]: every [StepWith(order)] must match a [StepFor(order)] — a parameter or a
-        // generic declaring that exact order. An unmatched order (including the trailing "undefined"
-        // stage, whose name is derived) is an error (TFG0001) and the name is ignored. The
-        // trailing "undefined" stage sits one order above the max [StepFor] order.
+        // generic declaring that exact order. An unmatched order is an error (TFG0001) and the name is
+        // ignored. The trailing "undefined" stage sits one order above the max [StepFor] order.
         var ordersDefinedByGenerics = new HashSet<uint>(primary.TypeParameters
             .Select(GetGenericStepForOrder)
             .Where(static o => o is not null)
@@ -109,6 +107,21 @@ internal static class TypeForgeAnalyzer
             stepNames.Remove(order);
         }
 
+        // Validate [StepWith] completeness: every [StepFor] order needs a [StepWith] name (TFG0012),
+        // so stage transition method names never have to be derived from generic or argument names.
+        foreach (var order in parameterByOrder.Keys.Concat(ordersDefinedByGenerics))
+        {
+            if (stepNames.ContainsKey(order))
+            {
+                continue;
+            }
+
+            diagnostics.Add(Diagnostic.Create(
+                MissingStepWithDescriptor,
+                primary.Locations.Length > 0 ? primary.Locations[0] : null,
+                order));
+        }
+
         // Recompute orders after dropping undefined names.
         stageOrders = parameterByOrder.Keys
             .Concat(stepNames.Keys)
@@ -116,10 +129,8 @@ internal static class TypeForgeAnalyzer
             .OrderBy(static o => o)
             .ToArray();
 
-        buildOrder = stageOrders.Length == 0 ? null : stageOrders[stageOrders.Length - 1];
-
         // The trailing "undefined" stage (parameters without [StepFor]) sits one order above the max
-        // [StepFor] order; by default it is the terminal build stage.
+        // [StepFor] order; it is the terminal build stage.
         uint? maxStepForOrder = null;
         foreach (var order in parameterByOrder.Keys.Concat(ordersDefinedByGenerics))
         {
@@ -138,9 +149,12 @@ internal static class TypeForgeAnalyzer
                 : stageOrders[stageOrders.Length - 1] + 1;
         }
 
-        // The terminal build stage is the trailing "undefined" stage (or the max explicit order when
-        // there are no non-[StepFor] parameters).
-        uint? effectiveTerminalOrder = nonStepForOrder ?? buildOrder;
+        // The terminal build stage is the trailing "undefined" stage. When there are no
+        // non-[StepFor] parameters, an argument-less terminal is still appended one order above the
+        // last explicit stage, so the last [StepFor] stage remains a regular step (e.g.
+        // ...Priority(3).Configure()).
+        uint? effectiveTerminalOrder = nonStepForOrder
+            ?? (stageOrders.Length > 0 ? maxStepForOrder!.Value + 1 : null);
 
         var known = new HashSet<string>(builder.TypeParameters.Select(static tp => tp.Name), StringComparer.Ordinal);
 
@@ -173,11 +187,9 @@ internal static class TypeForgeAnalyzer
                 }
             }
 
-            var singleStageName = DeriveStageName(null, primary.Parameters.Select(static p => p.Name).ToArray(), introduced.ToImmutableArray(), stepNames);
-
             stages.Add(new StageModel(
                 null,
-                singleStageName,
+                "Terminal",
                 true,
                 introduced.ToImmutableArray(),
                 primary.Parameters.Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p))).ToImmutableArray()));
@@ -246,16 +258,18 @@ internal static class TypeForgeAnalyzer
 
                 stages.Add(new StageModel(
                     order,
-                    DeriveStageName(order, orderParameters.Select(static p => p.Name).ToArray(), introduced.ToImmutableArray(), stepNames),
+                    stepNames.TryGetValue(order, out var stageName) ? stageName : "Stage" + order,
                     order == effectiveTerminalOrder,
                     introduced.ToImmutableArray(),
                     orderParameters));
             }
 
             // The trailing "undefined" stage: the non-[StepFor] parameters, the terminal build stage
-            // (e.g. ...Accumulate(...).LeftOptions(left, options)).
-            if (nonStepForOrder is uint trailingOrder)
+            // (e.g. ...Accumulate(...).LeftOptions(left, options)). When there are no non-[StepFor]
+            // parameters, it is an argument-less terminal appended after the last explicit stage.
             {
+                var trailingOrder = nonStepForOrder ?? maxStepForOrder!.Value + 1;
+
                 var trailingParameters = nonStepForParameters
                     .Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p)))
                     .ToList();
@@ -282,11 +296,9 @@ internal static class TypeForgeAnalyzer
                     }
                 }
 
-                var trailingName = DeriveStageName(trailingOrder, nonStepForParameters.Select(static p => p.Name).ToArray(), introduced.ToImmutableArray(), stepNames);
-
                 stages.Add(new StageModel(
                     trailingOrder,
-                    trailingName,
+                    "Terminal",
                     true,
                     introduced.ToImmutableArray(),
                     trailingParameters.ToImmutableArray()));
@@ -297,6 +309,8 @@ internal static class TypeForgeAnalyzer
 
         var buildMethods = constructMethods
             .Select(m => BuildBuildMethod(m, stages, builder, diagnostics))
+            .Where(static m => m is not null)
+            .Select(static m => m!)
             .ToImmutableArray();
 
         var model = new BuilderModel(
@@ -511,18 +525,46 @@ internal static class TypeForgeAnalyzer
         return false;
     }
 
-    private static BuildMethodModel BuildBuildMethod(
+    private static BuildMethodModel? BuildBuildMethod(
         IMethodSymbol method,
         IReadOnlyList<StageModel> stages,
         INamedTypeSymbol builder,
         List<Diagnostic> diagnostics)
     {
-        // The terminal method is named after the [ConstructFor] method itself. Exception: a single
-        // terminal build stage on the struct would collide with the user's method, so it keeps the
-        // derived stage name.
-        var buildStageName = stages.Count == 1 && stages[0].IsBuild
-            ? stages[0].Name
-            : method.Name;
+        // "Internal" is a service prefix: it is always stripped from the public terminal name
+        // (InternalBuild → Build). A method named exactly like the prefix would strip to an empty
+        // public terminal name (TFG0011). A single terminal build stage is emitted directly on the
+        // struct, where a public method named like the user's private [ConstructFor] method would
+        // collide — so there the prefix is required (TFG0010) and without it no terminal is generated.
+        var isSingleStepOnStruct = stages.Count == 1 && stages[0].IsBuild;
+
+        if (method.Name == InternalPrefix)
+        {
+            diagnostics.Add(Diagnostic.Create(
+                EmptyInternalNameDescriptor,
+                method.Locations.Length > 0 ? method.Locations[0] : null,
+                method.Name));
+
+            return null;
+        }
+
+        string buildStageName;
+        if (isSingleStepOnStruct)
+        {
+            if (!TryStripInternalPrefix(method.Name, out buildStageName))
+            {
+                diagnostics.Add(Diagnostic.Create(
+                    SingleStepTerminalCollisionDescriptor,
+                    method.Locations.Length > 0 ? method.Locations[0] : null,
+                    method.Name));
+
+                return null;
+            }
+        }
+        else
+        {
+            buildStageName = TryStripInternalPrefix(method.Name, out var stripped) ? stripped : method.Name;
+        }
 
         var fieldNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in stages.Where(static s => !s.IsBuild).SelectMany(static s => s.Parameters))
@@ -565,35 +607,20 @@ internal static class TypeForgeAnalyzer
             invocationArguments);
     }
 
-    /// <summary>Derives a stage method name: explicit <c>[StepWith]</c> wins, otherwise the parameter
-    /// names are pascal-cased and concatenated; if there are none, the introduced generic names are used
-    /// (leading <c>T</c> stripped).</summary>
-    private static string DeriveStageName(
-        uint? order,
-        string[] parameterNames,
-        ImmutableArray<TypeParamModel> introduced,
-        IReadOnlyDictionary<uint, string> stepNames)
+    /// <summary>Strips the <c>Internal</c> service prefix from a method name, yielding the public
+    /// terminal name (<c>InternalBuild</c> → <c>Build</c>). Returns <c>false</c> when the name does not
+    /// carry the prefix or the prefix leaves an empty name.</summary>
+    private static bool TryStripInternalPrefix(string name, out string stripped)
     {
-        if (order is not null && stepNames.TryGetValue(order.Value, out var custom))
+        if (name.StartsWith(InternalPrefix, StringComparison.Ordinal) && name.Length > InternalPrefix.Length)
         {
-            return custom;
+            stripped = name.Substring(InternalPrefix.Length);
+            return true;
         }
 
-        var fromParameters = string.Concat(parameterNames.Select(Pascal));
-        if (fromParameters.Length > 0)
-        {
-            return fromParameters;
-        }
-
-        var fromGenerics = string.Concat(introduced.Select(static tp => Pascal(StripTypeParamPrefix(tp.Name))));
-        return fromGenerics.Length > 0 ? fromGenerics : "Next";
+        stripped = name;
+        return false;
     }
-
-    private static string Pascal(string name) =>
-        name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name.Substring(1);
-
-    private static string StripTypeParamPrefix(string name) =>
-        name.Length > 1 && name[0] == 'T' ? name.Substring(1) : name;
 
     private static TypeParamModel BuildTypeParam(ITypeParameterSymbol tp, IMethodSymbol contextMethod, INamedTypeSymbol builder, List<Diagnostic> diagnostics)
     {
@@ -924,6 +951,30 @@ internal static class TypeForgeAnalyzer
         "TFG0009",
         "Preset type target on a parameter",
         "A [Preset(typeof(...))] target cannot provide a value for a parameter — use a member name, or put the type target on a generic parameter",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor SingleStepTerminalCollisionDescriptor = new(
+        "TFG0010",
+        "Single-step [ConstructFor] method needs the 'Internal' prefix",
+        "The [ConstructFor] method '{0}' declares no [StepFor] markup, so its single terminal build stage is emitted directly on the struct. Name the method with the service 'Internal' prefix (e.g. 'Internal{0}') so the generated public terminal can be named '{0}'. Without the prefix no public terminal is generated.",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor EmptyInternalNameDescriptor = new(
+        "TFG0011",
+        "The 'Internal' prefix must be followed by a name",
+        "The [ConstructFor] method '{0}' is named exactly like the service 'Internal' prefix and would strip to an empty public terminal name. Append a name to it (e.g. 'InternalBuild').",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor MissingStepWithDescriptor = new(
+        "TFG0012",
+        "StepFor order needs a StepWith name",
+        "Every [StepFor] order must have a matching [StepWith(order, name)]: stage transition method names are never derived from generic or argument names. Add a [StepWith] for order {0}.",
         "Steelax.TypeForge.Generator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

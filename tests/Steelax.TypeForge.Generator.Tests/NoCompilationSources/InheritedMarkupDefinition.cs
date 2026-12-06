@@ -11,24 +11,24 @@ namespace Steelax.TypeForge.Generator.Tests
     {
         [ConstructFor]
         [StepWith(0, "Warm")]
-        static Fuse<(TValue, TKey)> Build<TValue, TKey>(
-            Fuse<TValue> left,
+        static Context<(TValue, TKey)> Build<TValue, TKey>(
+            Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options)
         {
-            return new Fuse<(TValue, TKey)>(true);
+            return new Context<(TValue, TKey)>(true);
         }
 
         [ConstructFor(inherit = true)]
         [StepWith(0, "Warm")]
-        static Fuse<(TValue, TKey, TWarm)> Build<TValue, TKey, [Preset(typeof(RestrictedStruct<>))] TWarm>(
-            Fuse<TValue> left,
+        static Context<(TValue, TKey, TWarm)> Build<TValue, TKey, [Preset(typeof(RestrictedStruct<>))] TWarm>(
+            Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options,
             IFactory<TKey, TValue, TWarm> warmFactory)
             where TWarm : struct, IRestrictedStruct<TKey>
         {
-            return new Fuse<(TValue, TKey, TWarm)>(true);
+            return new Context<(TValue, TKey, TWarm)>(true);
         }
     }
 }

@@ -11,12 +11,12 @@ namespace Steelax.TypeForge.Generator.Tests
         [ConstructFor]
         [StepWith(0, "First")]
         [StepWith(2, "Ghost")]
-        static Fuse<(TValue, TKey)> Build<TValue, TKey>(
-            Fuse<TValue> left,
+        static Context<(TValue, TKey)> Build<TValue, TKey>(
+            Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options)
         {
-            return new Fuse<(TValue, TKey)>(true);
+            return new Context<(TValue, TKey)>(true);
         }
     }
 }

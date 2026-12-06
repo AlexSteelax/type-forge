@@ -13,8 +13,8 @@ namespace Steelax.TypeForge.Generator.Tests
         [StepWith(1, nameof(StepNames.WithHasher))]
         [StepWith(2, nameof(StepNames.Prefetch))]
         [StepWith(3, nameof(StepNames.Accumulate))]
-        static Fuse<(TKey, TValue, TGroup, TWarm)> Build<TKey, TValue, TGroup, TWarm, [StepFor(1), Preset(typeof(RestrictedStruct<>))] THasher>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue, TGroup, TWarm)> Build<TKey, TValue, TGroup, TWarm, [StepFor(1), Preset(typeof(RestrictedStruct<>))] THasher>(
+            Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options,
             [StepFor(2)] IFactory<TKey> policy,
@@ -22,13 +22,13 @@ namespace Steelax.TypeForge.Generator.Tests
             [StepFor(3)] IFactory<TKey, TValue, TGroup> accumulatorFactory)
             where THasher : struct, IRestrictedStruct<TKey>
         {
-            return new Fuse<(TKey, TValue, TGroup, TWarm)>(true);
+            return new Context<(TKey, TValue, TGroup, TWarm)>(true);
         }
 
         // A second terminal path that reuses the same stage chain.
         [ConstructFor(inherit = true)]
-        static Fuse<(TKey, TValue, TWarm)> BuildWarm<TKey, TValue, TGroup, TWarm, THasher>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue, TWarm)> BuildWarm<TKey, TValue, TGroup, TWarm, THasher>(
+            Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             CustomOptions options,
             IFactory<TKey> policy,
@@ -36,7 +36,7 @@ namespace Steelax.TypeForge.Generator.Tests
             IFactory<TKey, TValue, TGroup> accumulatorFactory)
             where THasher : struct, IRestrictedStruct<TKey>
         {
-            return new Fuse<(TKey, TValue, TWarm)>(true);
+            return new Context<(TKey, TValue, TWarm)>(true);
         }
     }
 }

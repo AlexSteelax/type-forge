@@ -9,22 +9,22 @@ namespace Steelax.TypeForge.Generator.Tests
     public partial struct NoPrimaryBuilder
     {
         [ConstructFor(inherit = true)]
-        static Fuse<(TValue, TKey)> Build<TValue, TKey>(
-            Fuse<TValue> left,
+        static Context<(TValue, TKey)> Build<TValue, TKey>(
+            Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             CustomOptions options)
         {
-            return new Fuse<(TValue, TKey)>(true);
+            return new Context<(TValue, TKey)>(true);
         }
 
         [ConstructFor(inherit = true)]
-        static Fuse<(TValue, TKey, TWarm)> Build<TValue, TKey, TWarm>(
-            Fuse<TValue> left,
+        static Context<(TValue, TKey, TWarm)> Build<TValue, TKey, TWarm>(
+            Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             CustomOptions options,
             IFactory<TKey, TValue, TWarm> warmFactory)
         {
-            return new Fuse<(TValue, TKey, TWarm)>(true);
+            return new Context<(TValue, TKey, TWarm)>(true);
         }
     }
 }

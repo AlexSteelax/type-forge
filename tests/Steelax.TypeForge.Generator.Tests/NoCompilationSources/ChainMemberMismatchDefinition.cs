@@ -12,24 +12,24 @@ namespace Steelax.TypeForge.Generator.Tests
         [ConstructFor]
         [StepWith(0, "PartitionBy")]
         [StepWith(1, "Accumulate")]
-        static Fuse<(TKey, TValue)> Build<TKey, TValue, [StepFor(1), Preset(typeof(RestrictedStruct<>))] THasher>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue)> Build<TKey, TValue, [StepFor(1), Preset(typeof(RestrictedStruct<>))] THasher>(
+            Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options)
             where THasher : struct, IRestrictedStruct<TKey>
         {
-            return new Fuse<(TKey, TValue)>(true);
+            return new Context<(TKey, TValue)>(true);
         }
 
         [ConstructFor(inherit = true)]
-        static Fuse<(TKey, TValue, TWarm)> Build<TKey, TValue, THasher, TWarm>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue, TWarm)> Build<TKey, TValue, THasher, TWarm>(
+            Context<TValue> left,
             MapSelector<TKey, TKey> keySelector,
             CustomOptions options,
             IFactory<TKey, TValue, TWarm> warmFactory)
             where THasher : struct, ISecondRestrictedStruct<TKey>
         {
-            return new Fuse<(TKey, TValue, TWarm)>(true);
+            return new Context<(TKey, TValue, TWarm)>(true);
         }
     }
 }

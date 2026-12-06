@@ -31,75 +31,70 @@ package is required.
 
 ## 🧠 Concept
 
-TypeForge turns the classic fluent-builder boilerplate (a growing chain of typed argument carrier structs) into a
-**declarative definition**. Instead of hand-writing `PartitionBy<TValue, TKey>`, `WithHasher<THasher>()`,
-`Prefetch<TWarm>(...)`, `Accumulate<TGroup>(...)` and their carrier types, you annotate
-one (or several) `[ConstructFor]` methods. They may be **static** or **instance**:
+Without TypeForge, creating such a `Box<T1, T2, T3, T4>` is plain procedural code — collect the values,
+apply the final function, and pass everything to the constructor:
+
+```csharp
+var first = 1;
+var second = "two";
+var third = first * 1.5;               // SetThird's Func, applied by hand
+var fourth = second.Length > first;    // SetFourth's Func, applied by hand
+
+var box = new Box<int, string, double, bool>(first, second, third, fourth);
+```
+
+Can you do it this way? Yes, you can. But why would you — when the whole chain is nothing but the signature
+of your `Build` method? TypeForge turns that into a **declarative definition**: annotate one (or several)
+`[ConstructFor]` methods, which may be **static** or **instance**, and the generator derives the entire typed
+chain — carrier structs, stage wiring and type agreements — from their signatures:
 
 ```csharp
 using Steelax.TypeForge;
 
+public sealed record Box<T1, T2, T3, T4>(T1 First, T2 Second, T3 Third, T4 Fourth);
+
 [TypeForgeBuilder]
-public partial struct WarmingBuilder
+public partial struct BoxBuilder
 {
-    enum StepNames { PartitionBy, WithHasher, Prefetch, Accumulate }
+    enum StepNames { SetFirst, SetSecond, SetThird, SetFourth }
 
     [ConstructFor]
-    [StepWith(0, nameof(StepNames.PartitionBy))]
-    [StepWith(1, nameof(StepNames.WithHasher))]
-    [StepWith(2, nameof(StepNames.Prefetch))]
-    [StepWith(3, nameof(StepNames.Accumulate))]
-    static Fuse<(TKey, TValue, TGroup, TWarm)> Build<TKey, TValue, TGroup, TWarm, [StepFor(1), Preset(typeof(DefaultHasher<>))] THasher>(
-        Fuse<TValue> left,
-        [StepFor(0)] MapSelector<TValue, TKey> keySelector,
-        WarmOptions options,
-        [StepFor(2)] IWarmPolicy<TKey> policy,
-        [StepFor(2)] IJobFactory<TKey, TWarm> jobFactory,
-        [StepFor(3)] IWarmAccumulatorFactory<TKey, TValue, TGroup> accumulatorFactory)
-        where THasher : struct, IHashProvider<TKey>
+    [StepWith(0, nameof(StepNames.SetFirst))]
+    [StepWith(1, nameof(StepNames.SetSecond))]
+    [StepWith(2, nameof(StepNames.SetThird))]
+    [StepWith(3, nameof(StepNames.SetFourth))]
+    static Box<T1, T2, T3, T4> Build<T1, T2, T3, T4>(
+        [StepFor(0)] T1 first,
+        [StepFor(1)] T2 second,
+        [StepFor(2)] Func<T1, T3> third,
+        [StepFor(3)] Func<T1, T2, T4> fourth)
     {
-        var pipe = WarmProcessor<TKey, TValue, TGroup, TWarm, THasher>.Configure(
-            keySelector, options, policy, jobFactory, accumulatorFactory);
-        return left.Next(pipe);
-    }
-
-    // A second terminal path that reuses the same stage chain: it declares every chain member and
-    // supplies its own argument (warmAccumulatorFactory) at the terminal; the terminal methods are
-    // named after the [ConstructFor] methods themselves.
-    [ConstructFor(inherit = true)]
-    static Fuse<(TKey, TValue, TWarm)> Build<TKey, TValue, TGroup, TWarm, THasher>(
-        Fuse<TValue> left, MapSelector<TValue, TKey> keySelector, WarmOptions options,
-        IWarmPolicy<TKey> policy, IJobFactory<TKey, TWarm> jobFactory,
-        IWarmAccumulatorFactory<TKey, TValue, TGroup> accumulatorFactory,
-        IWarmAccumulatorFactory<TKey, TValue, TWarm> warmAccumulatorFactory)
-        where THasher : struct, IHashProvider<TKey>
-    {
-        // ...
+        return new Box<T1, T2, T3, T4>(first, second, third(first), fourth(first, second));
     }
 }
 ```
 
-An **instance** `[ConstructFor]` method can use the builder's own state — the builder instance is threaded through
-the whole chain. The builder may be declared as a `class`, `struct`, `record`, `record struct` or `ref struct`:
+An **instance** `[ConstructFor]` method can use the builder's own state — the builder instance is threaded
+through the whole chain, so a primary-constructor context is available at the terminal call:
 
 ```csharp
 [TypeForgeBuilder]
-public partial class ContextBuilder<T>(T context)   // or: struct / record / record struct / ref struct
+public readonly partial struct ContextBuilder<T>(T context) where T : class
 {
     [ConstructFor]
-    Fuse<(TValue, TKey)> Build<TValue, TKey>(
-        Fuse<TValue> left,
-        CustomOptions options,
-        MapSelector<TValue, TKey> keySelector)
+    void InternalDoSomething()
     {
-        _ = context;              // instance state is available at the terminal call
-        return new Fuse<(TValue, TKey)>(true);
+        _ = context;              // the carried instance is available at the terminal call
     }
 }
+
+new ContextBuilder<Service>(service).DoSomething();
 ```
 
-> Note: parameters **without** `[StepFor]` (`left`, `options`) form the trailing "undefined" stage,
-> which by default is the terminal build stage; the terminal method is named after the `[ConstructFor]`
+The builder may be declared as a `class`, `struct`, `record`, `record struct` or `ref struct`.
+
+> Note: parameters **without** `[StepFor]` form the trailing "undefined" stage,
+> which is the terminal build stage; the terminal method is named after the `[ConstructFor]`
 > method itself (`Build`). Parameters tagged with `[StepFor(n)]`
 > form `Stage{n}Args` (order `0` is a legitimate explicit stage, emitted as `StageArgs`).
 
@@ -110,32 +105,34 @@ From that definition the generator emits a `partial` type (`class`, `struct`, `r
 be created in one place and handed out:
 
 ```csharp
-public partial struct WarmingBuilder
+public partial struct BoxBuilder
 {
-    public StageArgs<TValue, TKey> PartitionBy<TValue, TKey>(MapSelector<TValue, TKey> keySelector) => /* ... */;
+    public StageArgs<T1> SetFirst<T1>(T1 first) => /* ... */;
 
-    public readonly ref struct StageArgs<TValue, TKey> { /* ... */ public Stage1Args<TValue, TKey, THasher> WithHasher<THasher>() ... public Stage2Args<TValue, TKey, DefaultHasher<TKey>, TWarm> Prefetch<TWarm>(...) }
-    public readonly ref struct Stage1Args<TValue, TKey, THasher> { /* ... */ public Stage2Args<TValue, TKey, THasher, TWarm> Prefetch<TWarm>(...) }
-    public readonly ref struct Stage2Args<TValue, TKey, THasher, TWarm> { /* ... */ public Stage3Args<TValue, TKey, THasher, TWarm, TGroup> Accumulate<TGroup>(IFactory<TKey, TValue, TGroup> accumulatorFactory) }
-    public readonly ref struct Stage3Args<TValue, TKey, THasher, TWarm, TGroup> { /* ... */ public ... Build(Fuse<TValue> left, WarmOptions options) }
+    public readonly ref struct StageArgs<T1> { /* ... */ public Stage1Args<T1, T2> SetSecond<T2>(T2 second) }
+    public readonly ref struct Stage1Args<T1, T2> { /* ... */ public Stage2Args<T1, T2, T3> SetThird<T3>(Func<T1, T3> third) }
+    public readonly ref struct Stage2Args<T1, T2, T3> { /* ... */ public Stage3Args<T1, T2, T3, T4> SetFourth<T4>(Func<T1, T2, T4> fourth) }
+    public readonly ref struct Stage3Args<T1, T2, T3, T4> { /* ... */ public Box<T1, T2, T3, T4> Build() }
 }
 ```
 
-Usage — the chain starts from a `new` builder instance; `left` and `options` are supplied on the
-trailing terminal stage:
+Usage — the chain starts from a `new` builder instance; every generic is inferred from the value you pass on
+its step:
 
 ```csharp
-var pipe = new WarmingBuilder()
-    .PartitionBy(selector)
-    .Prefetch(policy, jobFactory)
-    .Accumulate(accumulatorFactory)
-    .Build(left, options);
+var box = new BoxBuilder()
+    .SetFirst(1)
+    .SetSecond("two")
+    .SetThird(n => n * 1.5)
+    .SetFourth((n, s) => s.Length > n)
+    .Build();
 ```
 
-Because the chain is encoded in **generic parameters**, an invalid sequence fails to compile: you cannot call
-`Prefetch` before `PartitionBy`, and the types of `jobFactory` and `keySelector` are forced to agree on `TKey`
-(the hasher generic stays threaded through the chain, pre-applied to its default when `[Preset]` skips
-the `WithHasher` stage).
+Because the chain is encoded in **generic parameters**, the compiler tracks exactly which values have been
+collected: `SetThird` only exists once `T1` is fixed and its function is forced to agree with it
+(`Func<T1, T3>`), `SetFourth`'s function must agree with `T1` and `T2` (`Func<T1, T2, T4>`), and the terminal
+`Build()` can only be reached with all four generics on the stack — so an invalid or incomplete sequence fails
+to compile.
 
 ---
 
@@ -146,12 +143,15 @@ The generator infers the chain from the primary `[ConstructFor]` method's signat
 ### Stage derivation
 
 - A **parameter without `[StepFor]`** forms the trailing "undefined" stage, one order above the max
-  `[StepFor]` order (e.g. `PartitionBy(...).Accumulate(...).Build(left, options)`); by default it
-  is the terminal build stage. A parameter tagged `[StepFor(order)]` belongs to `Stage{order}Args`
-  (order `0` is a legitimate explicit stage, emitted as `StageArgs`).
+  `[StepFor]` order (e.g. `PickName(breed).PickTemper(temperament).Build(nickname)`); it is
+  the terminal build stage. A parameter tagged `[StepFor(order)]` belongs to `Stage{order}Args`
+  (order `0` is a legitimate explicit stage, emitted as `StageArgs`). When there are no
+  non-`[StepFor]` parameters at all, an argument-less terminal stage is still appended one order
+  above the last explicit stage, so the last `[StepFor]` parameter remains a regular step (e.g.
+  `...SetPriority(3).Configure()`).
 - A **generic parameter** tagged `[StepFor(order)]` is introduced by that stage.
 - An **untagged generic parameter** is introduced by the first stage in which it appears in any parameter type
-  (first-appearance order). So `TKey` in `MapSelector<TValue, TKey>` at `order 0` is introduced by `PartitionBy`.
+  (first-appearance order). So `T3` in `Func<T1, T3>` at `order 2` is introduced by `SetThird`.
 - There is no default stage: the first stage is the one with the lowest explicit order.
 - The **terminal build stage** is the trailing "undefined" stage; its non-`[StepFor]` parameters
   become the arguments of the generated build methods.
@@ -177,16 +177,17 @@ Every stage struct stores the builder instance (`_builder`) and forwards it to t
 
 ### Stage names
 
-Stage names come from `[StepWith(order, name)]` on the build method — every `[StepWith]` **must match a
-`[StepFor(order)]`** (parameter or generic); an unmatched order is `TFG0001` (error) and the name is
-ignored. Otherwise they are derived: parameter names
-are **pascal-cased and concatenated** (`policy, jobFactory` → `PolicyJobFactory`); if a stage has no parameters, the names of
-its **introduced generic parameters** are used with a leading `T` stripped (`THasher` → `Hasher`). If both are
-absent, the fallback is `Next`.
+Stage transition method names come exclusively from `[StepWith(order, name)]` on the build method —
+`[StepFor]` and `[StepWith]` require each other: every `[StepWith]` **must match a `[StepFor(order)]`**
+(parameter or generic), and every `[StepFor]` order **must carry a `[StepWith]` name** — the generator
+never derives names from generic or argument names.
 
 > **TFG0001 (error).** A `[StepWith(order, name)]` whose `order` has neither `[StepFor]`-tagged parameters
 > nor `[StepFor]`-tagged generic parameters refers to a nonexistent stage. The generator reports the error
 > and ignores that name, connecting the neighbouring stages directly.
+
+> **TFG0012 (error).** A `[StepFor(order)]` stage without a matching `[StepWith(order, name)]` has no
+> transition method name.
 
 ### Terminal build calls
 
@@ -206,10 +207,10 @@ the parameter explicit and without it — the preset flavour substitutes the nam
 (`const`/`static readonly`/`readonly` field, or a parameterless `static`/instance method invoked
 for a dynamic default), e.g. `.PickName()` instead of `.PickName("Mixed")`. On a **generic
 parameter** the same string target closes the type directly from the factory's return type
-(`DefaultHasher<TKey> GetDefaultHasher()` closes `THasher`), avoiding the constraint-driven
+(`RestrictedStruct<int> GetDefaultHasher()` closes `THasher`), avoiding the constraint-driven
 resolution of `[Preset(typeof(...))]`. A stage that only swaps in presets — a type-preset-only
-stage (like `WithHasher`) or a stage whose every member is a preset value — is skipped by the
-preset flavour, which jumps straight to the next useful step.
+stage (like `Level1` in the skip-chain example) or a stage whose every member is a preset value —
+is skipped by the preset flavour, which jumps straight to the next useful step.
 
 Every `[ConstructFor]` method produces a terminal method on the last stage, **named after the method
 itself** — so `[ConstructFor]` method names are arbitrary and meaningful (`Build`, `AsCat`, `AsDog`),
@@ -218,6 +219,11 @@ method's signature (two terminal methods when a terminal generic carries `[Prese
 flavour and the pre-applied one). The generated call mirrors the
 **user method declaration order** for both generic arguments and parameters — so there is no risk of the generator
 guessing a different type order than the one the `Build` implementation expects.
+
+`Internal` is a reserved **service prefix** that is always stripped from the generated public terminal
+name (`InternalBuild` → `Build`). A builder with no `[StepFor]` markup at all collapses to a single
+terminal build stage emitted directly on the struct; there the prefix is **required**, because a public
+terminal named like the user's private `[ConstructFor]` method would collide with it (`TFG0010`).
 
 ---
 
@@ -240,7 +246,7 @@ carrier, it turns the `Build` method's signature into a typed, zero-allocation c
   materialization method at all, and once it does, every argument is physically on the stack with its
   type. Forgetting a step or a value does not fail at runtime — it fails to compile.
 - **Type-level currying.** Stages accumulate and thread the generic environment
-  (`TValue → TKey → THasher → TWarm`), progressively refining what the later steps accept.
+  (`T1 → T2 → T3 → T4`), progressively refining what the later steps accept.
 - **The generator stays dumb about business logic.** It only moves arguments between stage stacks and
   calls `Build`; every invariant lives in user code.
 - **The chain is cheap.** Each step is a stack store, so heavy or resourceful objects can be passed as
@@ -265,6 +271,8 @@ public interface IPet
 public partial struct PetConfigurator<T>(T pet) where T : IPet
 {
     [ConstructFor]
+    [StepWith(0, "Nickname")]
+    [StepWith(1, "Age")]
     T Configure([StepFor(0)] string nickname, [StepFor(1)] int age)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nickname);   // one field is validated first
@@ -282,48 +290,79 @@ var pet = new PetConfigurator<Pet>(existingPet)
     .Age(3);
 ```
 
+### Pattern: self-configuring DTO
+
+The builder does not have to be a dedicated struct — the DTO itself can carry `[TypeForgeBuilder]`.
+Properties keep private setters, and the chain fills them through a void terminal on the carried
+instance. When every parameter is tagged `[StepFor]` (there is no trailing "undefined" stage), an
+argument-less terminal stage is still appended one order above the last explicit step, so the last
+parameter remains a regular step:
+
+```csharp
+[TypeForgeBuilder]
+public partial class OptionsDto
+{
+    public string Name { get; private set; } = "";
+    public int Priority { get; private set; }
+
+    [ConstructFor]
+    [StepWith(0, "SetName")]
+    [StepWith(1, "SetPriority")]
+    void Configure([StepFor(0)] string name, [StepFor(1)] int priority)
+    {
+        Name = name;
+        Priority = priority;
+    }
+}
+
+var dto = new OptionsDto();
+dto.SetName("Worker").SetPriority(3).Configure();   // fills the private setters
+```
+
 ### Pattern: polymorphic terminals (AsDog / AsCat)
 
 Alternative paths share the same stage chain and end on the same last stage, each terminal method
 named after its own `[ConstructFor]` method:
 
 ```csharp
-public sealed record Pet(string Nickname, string Breed, int Temperament, bool IsTailDocked);
+public abstract record Animal(string Nickname, string Breed);
+public sealed record Cat(string Nickname, string Breed, int Temperament) : Animal(Nickname, Breed);
+public sealed record Dog(string Nickname, string Breed, int Temperament, bool IsTailDocked) : Animal(Nickname, Breed);
 
 [TypeForgeBuilder]
-public partial struct PetBuilder
+public partial struct PolymorphicBuilder
 {
     enum StepNames { PickName, PickTemper }
 
     [ConstructFor]
     [StepWith(0, nameof(StepNames.PickName))]
     [StepWith(1, nameof(StepNames.PickTemper))]
-    static Pet AsCat(string nickname, [StepFor(0)] string breed, [StepFor(1)] int temperament)
+    static Cat AsCat(string nickname, [StepFor(0)] string breed, [StepFor(1)] int temperament)
     {
-        return new Pet(nickname, breed, temperament, IsTailDocked: false);
+        return new Cat(nickname, breed, temperament);
     }
 
     [ConstructFor(inherit = true)]
-    static Pet AsDog(string nickname, string breed, int temperament, bool isTailDocked)
+    static Dog AsDog(string nickname, string breed, int temperament, bool isTailDocked)
     {
-        return new Pet(nickname, breed, temperament, isTailDocked);
+        return new Dog(nickname, breed, temperament, isTailDocked);
     }
 }
 ```
 
 The cat path keeps only the shared parts; the dog path ends under its own name with its own argument
-(only dogs have their tails docked):
+and its own return type (only dogs have their tails docked):
 
 ```csharp
-var cat = new PetBuilder()
+var cat = new PolymorphicBuilder()
     .PickName("Siamese")
     .PickTemper(5)
-    .AsCat("Murka");
+    .AsCat("Murka");           // Cat
 
-var dog = new PetBuilder()
+var dog = new PolymorphicBuilder()
     .PickName("Doberman")
     .PickTemper(8)
-    .AsDog("Rex", true);
+    .AsDog("Rex", true);       // Dog
 ```
 
 ---
@@ -335,7 +374,7 @@ var dog = new PetBuilder()
 | `[TypeForgeBuilder]`     | `class` / `struct` / `record` / `record struct` / `ref struct` | Marks the (partial) type that will receive the generated chain. |
 | `[ConstructFor(inherit)]` | `method` (static or instance) | Marks a build method as a terminal path. Exactly one plain `[ConstructFor]` (`inherit: false`, the default) defines the stage chain; additional `[ConstructFor(inherit = true)]` methods reuse it as alternative terminal paths. |
 | `[StepFor(order)]`       | `parameter` / `generic parameter` | Assigns the element to an explicit stage `Stage{order}Args` (`uint`). Parameters without it form the trailing "undefined" stage (order `0` is emitted as `StageArgs`). |
-| `[StepWith(order, name)]`| `method` (repeatable, primary only) | Overrides the derived stage method name for stage `order`. Forbidden on inherited methods. |
+| `[StepWith(order, name)]`| `method` (repeatable, primary only) | Names the transition method for stage `order`. Every `[StepFor]` order must carry one. Forbidden on inherited methods. |
 | `[Preset(typeof(...))]` | `generic parameter`           | Splits the owning transition into two flavours: a free generic one and one substituting the preset type. On a build-stage generic (or an inheritor's own new generic) it splits the terminal method instead. A `typeof(...)` target on a parameter cannot provide a value and is an error (`TFG0009`). |
 | `[Preset(name)]`      | `parameter` / `generic parameter` | Splits the owning transition into two flavours: one with the member explicit, and one using the named builder member's value — a `const`/`static readonly`/`readonly` field or a parameterless `static`/instance method. On a `[StepFor]` parameter it substitutes the value; on a generic parameter it closes the type directly from the factory's return type (no constraint-driven resolution). Must not be combined with an explicit default value (`TFG0008`). |
 
@@ -354,6 +393,9 @@ var dog = new PetBuilder()
 | `TFG0007` | Error | The `[Preset]` target is not a field or a parameterless method of the builder type. |
 | `TFG0008` | Error | A parameter has both `[Preset]` and an explicit default value — competing ways to omit the argument; keep only one. |
 | `TFG0009` | Error | A `[Preset(typeof(...))]` target cannot provide a value for a parameter — use a member name, or put the type target on a generic parameter. |
+| `TFG0010` | Error | A single-step `[ConstructFor]` method (no `[StepFor]` markup) must carry the `Internal` service prefix — the generated public terminal is emitted directly on the struct under the stripped name (`InternalBuild` → `Build`), and without the prefix no public terminal is generated. |
+| `TFG0011` | Error | A `[ConstructFor]` method named exactly `Internal` would strip to an empty public terminal name — append a name (`InternalBuild`). |
+| `TFG0012` | Error | A `[StepFor(order)]` stage without a matching `[StepWith(order, name)]` — transition method names are never derived from generic or argument names. |
 
 ---
 
@@ -377,12 +419,12 @@ These are the current, documented bounds of the model. They are **assumptions**,
 deliberately minimal and refuses to guess beyond them.
 
 1. **Generic naming cannot diverge.** The generator matches generic parameters **by name**. A stage-typed generic
-   such as `TKey` must keep the same name across every stage where it is reused (`MapSelector<TValue, TKey>` →
-   `IWarmPolicy<TKey>` → `IJobFactory<TKey, TWarm>` → ...). There is no separate "alias" concept in the model.
+   such as `T1` must keep the same name across every stage where it is reused (`Func<T1, T3>` →
+   `Func<T1, T2, T4>` → ...). There is no separate "alias" concept in the model.
 
 2. **Type-based `[Preset(typeof(...))]` closure is constraint-driven.** An open preset type
-   (e.g. `DefaultHasher<>`) is closed by matching the constraint interface of the owning generic parameter
-   (`IHashProvider<TKey>`) against the interfaces
+   (e.g. `RestrictedStruct<>`) is closed by matching the constraint interface of the owning generic parameter
+   (`IRestrictedStruct<int>`) against the interfaces
    the preset implements. The preset stays open — and the generated code does not compile — when the owning
    parameter's constraint is not a matching interface (a `class`/`new()`/concrete-type constraint only), or when
    no constraint interface has the same arity as the preset. A **member-based** `[Preset(nameof(Factory))]` on a
@@ -391,7 +433,7 @@ deliberately minimal and refuses to guess beyond them.
 
 3. **Stages accumulate identically across terminals.** Alternative build paths are declared as
    `[ConstructFor(inherit = true)]` and fully inherit the primary chain: they must keep the primary's
-   stage parameter names (`keySelector`, `policy`, `jobFactory`, ...) and stage generics, and may not
+   stage parameter names (`breed`, `temperament`, ...) and stage generics, and may not
    re-declare any stage markup (`TFG0004`–`TFG0006` catch violations). The chain itself is shared; only
    the terminal call differs — and each terminal method is named after its own `[ConstructFor]` method.
    Richer terminal-specific chains are out of scope.

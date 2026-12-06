@@ -13,13 +13,13 @@ namespace Steelax.TypeForge.Generator.Tests
         [StepWith(0, nameof(StepNames.First))]
         [StepWith(1, nameof(StepNames.Second))]
     
-        static Fuse<(TValue, TKey, TWarm)> End<TValue, TKey, TWarm>(
-            Fuse<TValue> left,
+        static Context<(TValue, TKey, TWarm)> End<TValue, TKey, TWarm>(
+            Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options,
             [StepFor(1)] IFactory<TKey, TWarm> warmFactory)
         {
-            return new Fuse<(TValue, TKey, TWarm)>(true);
+            return new Context<(TValue, TKey, TWarm)>(true);
         }
     }
 }

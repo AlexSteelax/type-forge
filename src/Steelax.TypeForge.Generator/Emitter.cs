@@ -1053,13 +1053,24 @@ internal static class TypeRenderer
         IArrayTypeSymbol array => Render(array.ElementType, substitutions) + "[]",
 
         INamedTypeSymbol named when named.IsTupleType =>
-            "(" + string.Join(", ", named.TupleElements.Select(e => Render(e.Type, substitutions))) + ")",
+            "(" + string.Join(", ", named.TupleElements.Select(e => RenderTupleElement(e, substitutions))) + ")",
 
         INamedTypeSymbol named when named.IsGenericType =>
             RenderGeneric(named, substitutions),
 
         _ => type.ToDisplayString(FullyQualifiedFormatWithGenerics),
     };
+
+    /// <summary>Renders one tuple element, keeping its name when it differs from the default
+    /// <c>ItemN</c> name (e.g. <c>int X</c> in <c>(int X, int Y)</c>, but just <c>int</c> in
+    /// <c>(int, int)</c>).</summary>
+    private static string RenderTupleElement(IFieldSymbol element, IReadOnlyDictionary<string, string>? substitutions)
+    {
+        var rendered = Render(element.Type, substitutions);
+        return element.CorrespondingTupleField is not null && element.Name != element.CorrespondingTupleField.Name
+            ? rendered + " " + element.Name
+            : rendered;
+    }
 
     private static string RenderGeneric(INamedTypeSymbol named, IReadOnlyDictionary<string, string>? substitutions)
     {

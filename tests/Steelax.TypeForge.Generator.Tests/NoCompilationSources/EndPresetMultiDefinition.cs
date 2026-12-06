@@ -13,25 +13,25 @@ namespace Steelax.TypeForge.Generator.Tests
         [ConstructFor]
         [StepWith(0, "Warm")]
     
-        static Fuse<(TKey, TValue, THasher)> End<TValue, TKey, [StepFor(0), Preset(typeof(RestrictedStruct<>))] THasher>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue, THasher)> End<TValue, TKey, [StepFor(0), Preset(typeof(RestrictedStruct<>))] THasher>(
+            Context<TValue> left,
             CustomOptions options,
             [StepFor(0)] IFactory<TKey, THasher> warmFactory)
             where THasher : struct, IRestrictedStruct<TKey>
         {
-            return new Fuse<(TKey, TValue, THasher)>(true);
+            return new Context<(TKey, TValue, THasher)>(true);
         }
 
         [ConstructFor(inherit = true)]
-        static Fuse<(TKey, TValue, THasher, TWarm)> End<TValue, TKey, THasher, [Preset(typeof(SecondRestrictedStruct<>))] TWarm>(
-            Fuse<TValue> left,
+        static Context<(TKey, TValue, THasher, TWarm)> End<TValue, TKey, THasher, [Preset(typeof(SecondRestrictedStruct<>))] TWarm>(
+            Context<TValue> left,
             CustomOptions options,
             IFactory<TKey, THasher> warmFactory,
             IFactory<TKey, TValue, TWarm> warmAccumulatorFactory)
             where THasher : struct, IRestrictedStruct<TKey>
             where TWarm : struct, ISecondRestrictedStruct<TKey>
         {
-            return new Fuse<(TKey, TValue, THasher, TWarm)>(true);
+            return new Context<(TKey, TValue, THasher, TWarm)>(true);
         }
     }
 }

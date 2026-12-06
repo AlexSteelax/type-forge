@@ -12,11 +12,11 @@ namespace Steelax.TypeForge.Generator.Tests
 
         [ConstructFor]
         [StepWith(0, "PickName")]
-        static Fuse<string> Build(
-            Fuse<string> left,
+        static Context<string> Build(
+            Context<string> left,
             [StepFor(0), Preset(nameof(DefaultBreed))] string breed = "Mixed")
         {
-            return new Fuse<string>(true);
+            return new Context<string>(true);
         }
     }
 }

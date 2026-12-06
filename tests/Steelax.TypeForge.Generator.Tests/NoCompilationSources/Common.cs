@@ -1,6 +1,6 @@
 namespace Steelax.TypeForge.Generator.Tests.Common
 {
-    public readonly record struct Fuse<TValue>(bool Created);
+    public readonly record struct Context<TValue>(bool Created);
 
     public class CustomOptions;
 

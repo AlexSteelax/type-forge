@@ -14,3 +14,6 @@ TFG0006 | Steelax.TypeForge.Generator | Error | Chain member type mismatch on an
 TFG0007 | Steelax.TypeForge.Generator | Error | Preset target not found
 TFG0008 | Steelax.TypeForge.Generator | Error | Preset combined with a default value
 TFG0009 | Steelax.TypeForge.Generator | Error | Preset type target on a parameter
+TFG0010 | Steelax.TypeForge.Generator | Error | Single-step [ConstructFor] method needs the 'Internal' prefix
+TFG0011 | Steelax.TypeForge.Generator | Error | The 'Internal' prefix must be followed by a name
+TFG0012 | Steelax.TypeForge.Generator | Error | StepFor order needs a StepWith name
