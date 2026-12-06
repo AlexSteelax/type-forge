@@ -102,7 +102,7 @@ public class TypeForgeGeneratorTests
     [Fact]
     public void InheritedConstructFor_WithTypePresetOnNewGeneric_EmitsBothTerminalFlavours()
     {
-        // The edge case: an inheritor introduces its own terminal generic with [TypePreset]. The
+        // The edge case: an inheritor introduces its own terminal generic with [Preset]. The
         // generated terminal stage must expose both the free-generic flavour (generic supplied
         // explicitly) and the pre-applied preset flavour, without TFG0004 firing for the new generic.
         var run = RunGenerator(CommonSource, GetNoCompilationSource("InheritedPresetTerminalDefinition"));
@@ -125,7 +125,7 @@ public class TypeForgeGeneratorTests
     public void InheritedConstructFor_WithEmptyTerminalStepWith_LandsNewMembersOnLastStage()
     {
         // The primary's terminal build stage is the empty "End" pattern; the inheritor's own new
-        // argument and generic (with [TypePreset]) land on the same last stage.
+        // argument and generic (with [Preset]) land on the same last stage.
         var run = RunGenerator(CommonSource, GetNoCompilationSource("EndPresetMultiDefinition"));
 
         Assert.False(run.Diagnostics.Any(d => d.Id is "TFG0001" or "TFG0004" or "TFG0005"), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
@@ -197,5 +197,39 @@ public class TypeForgeGeneratorTests
         var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0006").ToArray();
         Assert.Equal(2, diagnostics.Length);
         Assert.All(diagnostics, static d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+    }
+
+    [Fact]
+    public void ValuePresetWithDefaultValue_ReportsError()
+    {
+        // [Preset] and an explicit default value are competing ways to omit the argument (TFG0008).
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("ValuePresetWithDefaultDefinition"));
+
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0008").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+    }
+
+    [Fact]
+    public void PresetTargetNotFound_ReportsError()
+    {
+        // A [Preset] member target that resolves to no field and no parameterless method (TFG0007).
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("PresetTargetNotFoundDefinition"));
+
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0007").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+    }
+
+    [Fact]
+    public void PresetTypeTargetOnParameter_ReportsError()
+    {
+        // A typeof(...) target cannot provide a value for a parameter — it only closes a generic
+        // parameter (TFG0009).
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("PresetTypeOnParameterDefinition"));
+
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0009").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
     }
 }

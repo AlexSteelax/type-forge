@@ -12,7 +12,7 @@ internal static class TypeForgeAnalyzer
     private const string ConstructForAttr = "ConstructForAttribute";
     private const string StepForAttr = "StepForAttribute";
     private const string StepWithAttr = "StepWithAttribute";
-    private const string TypePresetAttr = "TypePresetAttribute";
+    private const string PresetAttr = "PresetAttribute";
 
     public const string BuilderAttributeFullyQualified = "Steelax.TypeForge.TypeForgeBuilderAttribute";
 
@@ -169,7 +169,7 @@ internal static class TypeForgeAnalyzer
                 var tp = primary.TypeParameters.FirstOrDefault(t => t.Name == name);
                 if (tp is not null)
                 {
-                    introduced.Add(BuildTypeParam(tp));
+                    introduced.Add(BuildTypeParam(tp, primary, builder, diagnostics));
                 }
             }
 
@@ -214,7 +214,7 @@ internal static class TypeForgeAnalyzer
                     }
 
                     known.Add(tp.Name);
-                    introduced.Add(BuildTypeParam(tp));
+                    introduced.Add(BuildTypeParam(tp, primary, builder, diagnostics));
                 }
 
                 // 2) Generic parameters implicitly introduced by their first mention in this stage's
@@ -236,12 +236,12 @@ internal static class TypeForgeAnalyzer
                     var tp = primary.TypeParameters.FirstOrDefault(t => t.Name == name);
                     if (tp is not null)
                     {
-                        introduced.Add(BuildTypeParam(tp));
+                        introduced.Add(BuildTypeParam(tp, primary, builder, diagnostics));
                     }
                 }
 
                 var orderParameters = stageParameters
-                    .Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p)))
+                    .Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p), GetPresetParam(p, builder, diagnostics)))
                     .ToImmutableArray();
 
                 stages.Add(new StageModel(
@@ -278,7 +278,7 @@ internal static class TypeForgeAnalyzer
                     var tp = primary.TypeParameters.FirstOrDefault(t => t.Name == name);
                     if (tp is not null)
                     {
-                        introduced.Add(BuildTypeParam(tp));
+                        introduced.Add(BuildTypeParam(tp, primary, builder, diagnostics));
                     }
                 }
 
@@ -296,7 +296,7 @@ internal static class TypeForgeAnalyzer
         ValidateInheritedMethods(inheritors, stages, primary, diagnostics);
 
         var buildMethods = constructMethods
-            .Select(m => BuildBuildMethod(m, stages))
+            .Select(m => BuildBuildMethod(m, stages, builder, diagnostics))
             .ToImmutableArray();
 
         var model = new BuilderModel(
@@ -327,7 +327,7 @@ internal static class TypeForgeAnalyzer
     }
 
     /// <summary>Validates every <c>[ConstructFor(inherit = true)]</c> method: <c>[StepWith]</c> and
-    /// <c>[StepFor]</c> are forbidden, and a <c>[TypePreset]</c> on a generic declared by the primary is
+    /// <c>[StepFor]</c> are forbidden, and a <c>[Preset]</c> on a generic declared by the primary is
     /// forbidden. The method must also declare every chain member (stage parameter and stage generic) of
     /// the primary by name.</summary>
     private static void ValidateInheritedMethods(
@@ -393,13 +393,13 @@ internal static class TypeForgeAnalyzer
                         "[StepFor]"));
                 }
 
-                if (GetAttr(typeParameter, TypePresetAttr) is not null && primaryTypeParamNames.Contains(typeParameter.Name))
+                if (GetAttr(typeParameter, PresetAttr) is not null && primaryTypeParamNames.Contains(typeParameter.Name))
                 {
                     diagnostics.Add(Diagnostic.Create(
                         InheritedMarkupDescriptor,
                         typeParameter.Locations.Length > 0 ? typeParameter.Locations[0] : null,
                         method.Name,
-                        "[TypePreset]"));
+                        "[Preset]"));
                 }
             }
 
@@ -513,7 +513,9 @@ internal static class TypeForgeAnalyzer
 
     private static BuildMethodModel BuildBuildMethod(
         IMethodSymbol method,
-        IReadOnlyList<StageModel> stages)
+        IReadOnlyList<StageModel> stages,
+        INamedTypeSymbol builder,
+        List<Diagnostic> diagnostics)
     {
         // The terminal method is named after the [ConstructFor] method itself. Exception: a single
         // terminal build stage on the struct would collide with the user's method, so it keeps the
@@ -536,7 +538,7 @@ internal static class TypeForgeAnalyzer
 
         var newTypeParameters = method.TypeParameters
             .Where(tp => !known.Contains(tp.Name))
-            .Select(BuildTypeParam)
+            .Select(tp => BuildTypeParam(tp, method, builder, diagnostics))
             .ToImmutableArray();
 
         var invocationTypeArguments = method.TypeParameters
@@ -593,18 +595,102 @@ internal static class TypeForgeAnalyzer
     private static string StripTypeParamPrefix(string name) =>
         name.Length > 1 && name[0] == 'T' ? name.Substring(1) : name;
 
-    private static TypeParamModel BuildTypeParam(ITypeParameterSymbol tp)
+    private static TypeParamModel BuildTypeParam(ITypeParameterSymbol tp, IMethodSymbol contextMethod, INamedTypeSymbol builder, List<Diagnostic> diagnostics)
     {
-        var presetAttr = GetAttr(tp, TypePresetAttr);
+        var presetAttr = GetAttr(tp, PresetAttr);
         ITypeSymbol? preset = null;
 
-        if (presetAttr is not null && presetAttr.ConstructorArguments.Length > 0 &&
-            presetAttr.ConstructorArguments[0].Value is ITypeSymbol presetSymbol)
+        // [Preset]: a typeof(...) target is used as-is (an open generic is closed by its constraint
+        // interface); a string target closes the type from the factory's return type.
+        if (presetAttr is not null && presetAttr.ConstructorArguments.Length > 0)
         {
-            preset = presetSymbol;
+            preset = presetAttr.ConstructorArguments[0].Value switch
+            {
+                ITypeSymbol type => type,
+                string targetName => ResolvePresetType(tp, targetName, contextMethod, builder, diagnostics),
+                _ => null,
+            };
         }
 
         return new TypeParamModel(tp.Name, tp, preset);
+    }
+
+    /// <summary>Closes a generic parameter from a <c>[Preset]</c> factory's return type: the factory's
+    /// own generic parameters are replaced by the context method's same-named ones, so e.g.
+    /// <c>DefaultHasher&lt;TKey&gt; GetDefaultHasher()</c> closes <c>THasher</c> to
+    /// <c>DefaultHasher&lt;TKey&gt;</c>.</summary>
+    private static ITypeSymbol? ResolvePresetType(ITypeParameterSymbol tp, string targetName, IMethodSymbol contextMethod, INamedTypeSymbol builder, List<Diagnostic> diagnostics)
+    {
+        var method = builder.GetMembers(targetName).OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == 0);
+
+        if (method is null)
+        {
+            diagnostics.Add(Diagnostic.Create(
+                PresetTargetNotFoundDescriptor,
+                tp.Locations.Length > 0 ? tp.Locations[0] : null,
+                targetName,
+                builder.Name));
+
+            return null;
+        }
+
+        var map = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
+        foreach (var factoryTp in method.TypeParameters)
+        {
+            var contextTp = contextMethod.TypeParameters.FirstOrDefault(t => t.Name == factoryTp.Name);
+            if (contextTp is not null)
+            {
+                map[factoryTp.Name] = contextTp;
+            }
+        }
+
+        var closed = RewriteTypeParams(method.ReturnType, map);
+
+        if (closed is null)
+        {
+            diagnostics.Add(Diagnostic.Create(
+                PresetTargetNotFoundDescriptor,
+                tp.Locations.Length > 0 ? tp.Locations[0] : null,
+                targetName,
+                builder.Name));
+
+            return null;
+        }
+
+        return closed;
+    }
+
+    private static ITypeSymbol? RewriteTypeParams(ITypeSymbol type, IReadOnlyDictionary<string, ITypeSymbol> map)
+    {
+        switch (type)
+        {
+            case ITypeParameterSymbol tp when map.TryGetValue(tp.Name, out var sub):
+                return sub;
+
+            case ITypeParameterSymbol:
+                return null;
+
+            case IArrayTypeSymbol array:
+                return RewriteTypeParams(array.ElementType, map) is null ? null : type;
+
+            case INamedTypeSymbol named when named.IsGenericType:
+                var args = new ITypeSymbol[named.TypeArguments.Length];
+                for (var i = 0; i < args.Length; i++)
+                {
+                    var rewritten = RewriteTypeParams(named.TypeArguments[i], map);
+                    if (rewritten is null)
+                    {
+                        return null;
+                    }
+
+                    args[i] = rewritten;
+                }
+
+                return named.OriginalDefinition.Construct(args);
+
+            default:
+                return type;
+        }
     }
 
     private static Dictionary<uint, string> CollectStepNames(IMethodSymbol method)
@@ -708,6 +794,68 @@ internal static class TypeForgeAnalyzer
             : null;
     }
 
+    /// <summary>Resolves a <c>[Preset]</c> on a <c>[StepFor]</c> parameter: the preset variant of the
+    /// transition substitutes the named builder member for the argument. The member may be a
+    /// <c>const</c>/<c>static readonly</c>/instance <c>readonly</c> field (referenced by name), or a
+    /// parameterless <c>static</c>/instance method (invoked, so the default can be dynamic).</summary>
+    private static string? GetPresetParam(IParameterSymbol p, INamedTypeSymbol builder, List<Diagnostic> diagnostics)
+    {
+        var attr = GetAttr(p, PresetAttr);
+
+        if (attr is null || attr.ConstructorArguments.Length == 0)
+        {
+            return null;
+        }
+
+        // A typeof(...) target cannot provide a value for a parameter — only close a generic.
+        if (attr.ConstructorArguments[0].Value is not string targetName)
+        {
+            diagnostics.Add(Diagnostic.Create(
+                PresetTypeOnParameterDescriptor,
+                p.Locations.Length > 0 ? p.Locations[0] : null));
+
+            return null;
+        }
+
+        if (p.HasExplicitDefaultValue)
+        {
+            diagnostics.Add(Diagnostic.Create(
+                PresetWithDefaultDescriptor,
+                p.Locations.Length > 0 ? p.Locations[0] : null,
+                targetName));
+
+            return null;
+        }
+
+        var field = builder.GetMembers(targetName).OfType<IFieldSymbol>().FirstOrDefault();
+
+        if (field is not null)
+        {
+            return field.IsStatic ? field.Name : "_builder." + field.Name;
+        }
+
+        var method = builder.GetMembers(targetName).OfType<IMethodSymbol>().FirstOrDefault();
+
+        if (method is not null && method.Parameters.Length == 0)
+        {
+            // Generic factories need explicit type arguments — the names are taken verbatim, so they
+            // must match the chain generics in scope at the call site (e.g. GetDefaultKey<TKey>()).
+            var genericArgs = method.TypeParameters.Length > 0
+                ? "<" + string.Join(", ", method.TypeParameters.Select(static tp => tp.Name)) + ">"
+                : "";
+
+            return (method.IsStatic ? targetName : "_builder." + targetName) + genericArgs + "()";
+        }
+
+        diagnostics.Add(Diagnostic.Create(
+            PresetTargetNotFoundDescriptor,
+            p.Locations.Length > 0 ? p.Locations[0] : null,
+            targetName,
+            builder.Name));
+
+        return null;
+    }
+
     internal static readonly DiagnosticDescriptor UndefinedStepWithDescriptor = new(
         "TFG0001",
         "StepWith does not match any StepFor order",
@@ -752,6 +900,30 @@ internal static class TypeForgeAnalyzer
         "TFG0006",
         "Chain member type mismatch on an inherited method",
         "Method '{0}' is [ConstructFor(inherit = true)] and declares chain member '{1}' with a different type or constraint — it must match the primary by name and type",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor PresetTargetNotFoundDescriptor = new(
+        "TFG0007",
+        "Preset target not found",
+        "The [Preset] target '{0}' is not a field or a parameterless method of the builder type '{1}'",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor PresetWithDefaultDescriptor = new(
+        "TFG0008",
+        "Preset combined with a default value",
+        "Parameter '{0}' has both a [Preset] and an explicit default value — these are competing ways to omit the argument; keep only one",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor PresetTypeOnParameterDescriptor = new(
+        "TFG0009",
+        "Preset type target on a parameter",
+        "A [Preset(typeof(...))] target cannot provide a value for a parameter — use a member name, or put the type target on a generic parameter",
         "Steelax.TypeForge.Generator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

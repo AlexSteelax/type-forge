@@ -11,3 +11,6 @@ TFG0003 | Steelax.TypeForge.Generator | Error | Multiple primary [ConstructFor] 
 TFG0004 | Steelax.TypeForge.Generator | Error | Stage markup on an inherited [ConstructFor] method
 TFG0005 | Steelax.TypeForge.Generator | Error | Inherited [ConstructFor] method misses a chain member
 TFG0006 | Steelax.TypeForge.Generator | Error | Chain member type mismatch on an inherited method
+TFG0007 | Steelax.TypeForge.Generator | Error | Preset target not found
+TFG0008 | Steelax.TypeForge.Generator | Error | Preset combined with a default value
+TFG0009 | Steelax.TypeForge.Generator | Error | Preset type target on a parameter

@@ -172,7 +172,8 @@ internal static class TypeForgeEmitter
         var entry = ctx.Stages[0];
         var stageName = ctx.StageTypeName(0);
         var targetTypeArgs = ctx.AccumulatedTypeParameters(0);
-        var fieldRefs = new[] { "this" }.Concat(entry.Parameters.Select(static p => p.Name)).ToArray();
+        var freeCtorArgs = new[] { "this" }.Concat(entry.Parameters.Select(static p => p.Name)).ToArray();
+        var presetCtorArgs = new[] { "this" }.Concat(entry.Parameters.Select(static p => p.PresetValue ?? p.Name)).ToArray();
 
         // Free variant: every introduced type is a method generic parameter.
         var freeMethodTypeParams = entry.IntroducedTypeParameters
@@ -185,16 +186,28 @@ internal static class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitEntryTransition(sb, entry, stageName, targetTypeArgs, freeMethodTypeParams, freeWhere, fieldRefs);
+        EmitEntryTransition(sb, entry, stageName, targetTypeArgs, freeMethodTypeParams, freeWhere, entry.Parameters, freeCtorArgs);
 
-        // Preset variant: introduced types with [TypePreset] are replaced by their closed types.
-        var hasPreset = entry.IntroducedTypeParameters.Any(static tp => tp.PresetType is not null);
-        if (!hasPreset)
+        var hasTypePreset = entry.IntroducedTypeParameters.Any(static tp => tp.PresetType is not null);
+        var hasValuePreset = entry.Parameters.Any(static p => p.PresetValue is not null);
+
+        // Value-preset variant: only the free parameters are explicit.
+        if (hasValuePreset)
+        {
+            var freeParams = entry.Parameters
+                .Where(static p => p.PresetValue is null)
+                .ToImmutableArray();
+
+            EmitEntryTransition(sb, entry, stageName, targetTypeArgs, freeMethodTypeParams, freeWhere, freeParams, presetCtorArgs);
+        }
+
+        // Type-preset variant: introduced types with [Preset] are replaced by their closed types.
+        if (!hasTypePreset)
         {
             return;
         }
 
-        if (TryEmitEntryPresetSkip(sb, ctx, entry, fieldRefs))
+        if (TryEmitEntryPresetSkip(sb, ctx, entry, presetCtorArgs))
         {
             return;
         }
@@ -223,7 +236,7 @@ internal static class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitEntryTransition(sb, entry, stageName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, fieldRefs, closedPresets);
+        EmitEntryTransition(sb, entry, stageName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, entry.Parameters, presetCtorArgs, closedPresets);
     }
 
     private static void EmitEntryTransition(
@@ -233,7 +246,8 @@ internal static class TypeForgeEmitter
         ImmutableArray<string> targetTypeArgs,
         ImmutableArray<string> methodTypeParams,
         ImmutableArray<string> whereClauses,
-        string[] fieldRefs,
+        ImmutableArray<ParameterModel> parameters,
+        IReadOnlyList<string> ctorArgs,
         IReadOnlyDictionary<string, string>? substitutions = null)
     {
         sb.Append("    public ").Append(targetName);
@@ -242,7 +256,7 @@ internal static class TypeForgeEmitter
 
         AppendTypeParamList(sb, methodTypeParams);
         sb.Append('(');
-        EmitParameterList(sb, nextStage.Parameters, substitutions);
+        EmitParameterList(sb, parameters, substitutions);
         sb.AppendLine(")");
 
         foreach (var where in whereClauses)
@@ -253,7 +267,7 @@ internal static class TypeForgeEmitter
 
         sb.Append("        => new ").Append(targetName);
         AppendTypeArgList(sb, targetTypeArgs);
-        sb.Append('(').Append(string.Join(", ", fieldRefs)).AppendLine(");");
+        sb.Append('(').Append(string.Join(", ", ctorArgs)).AppendLine(");");
         sb.AppendLine();
     }
 
@@ -261,7 +275,7 @@ internal static class TypeForgeEmitter
     ///     A useless first stage (only preset generics, no parameters) is folded into the next useful
     ///     stage directly from the struct, carrying the closed preset types forward.
     /// </summary>
-    private static bool TryEmitEntryPresetSkip(StringBuilder sb, TypeForgeEmitContext ctx, StageModel firstStage, string[] fieldRefs)
+    private static bool TryEmitEntryPresetSkip(StringBuilder sb, TypeForgeEmitContext ctx, StageModel firstStage, IReadOnlyList<string> ctorArgs)
     {
         var isUseless = firstStage.Parameters.Length == 0 &&
             firstStage.IntroducedTypeParameters.Length > 0 &&
@@ -328,7 +342,7 @@ internal static class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitEntryTransition(sb, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, fieldRefs, closedPresets);
+        EmitEntryTransition(sb, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, target.Parameters, ctorArgs, closedPresets);
 
         return true;
     }
@@ -400,7 +414,11 @@ internal static class TypeForgeEmitter
         var targetName = ctx.StageTypeName(stageIndex + 1);
         var targetTypeArgs = ctx.AccumulatedTypeParameters(stageIndex + 1);
 
-        // Free variant: every introduced type is a method generic parameter.
+        var hasTypePreset = nextStage.IntroducedTypeParameters.Any(static tp => tp.PresetType is not null);
+        var valuePresetParams = nextStage.Parameters.Where(static p => p.PresetValue is not null).ToArray();
+        var hasValuePreset = valuePresetParams.Length > 0;
+
+        // Free variant: every introduced type is a method generic parameter, every parameter explicit.
         var freeMethodTypeParams = nextStage.IntroducedTypeParameters
             .Select(static tp => tp.Name)
             .ToImmutableArray();
@@ -411,48 +429,76 @@ internal static class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitTransition(sb, nextStage, targetName, targetTypeArgs, freeMethodTypeParams, freeWhere, fieldRefs);
+        EmitTransition(sb, nextStage, targetName, targetTypeArgs, freeMethodTypeParams, freeWhere,
+            nextStage.Parameters, NameArgs(fieldRefs, nextStage.Parameters));
 
-        // Preset variant: introduced types with [TypePreset] are replaced by their closed types.
-        var hasPreset = nextStage.IntroducedTypeParameters.Any(static tp => tp.PresetType is not null);
-        if (!hasPreset)
+        // Preset variant: introduced types with [Preset] are replaced by their closed types, and
+        // parameters with [Preset] by the builder member's value.
+        if (hasTypePreset)
+        {
+            if (TryEmitPresetSkip(sb, ctx, nextStage, stageIndex, fieldRefs, out _))
+            {
+                return;
+            }
+
+            var closedPresets = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var tp in nextStage.IntroducedTypeParameters.Where(static tp => tp.PresetType is not null))
+            {
+                closedPresets[tp.Name] = ClosePreset(tp.PresetType!, tp);
+            }
+
+            var presetTypeArgs = new List<string>(targetTypeArgs.Length);
+            foreach (var name in targetTypeArgs)
+            {
+                var tp = nextStage.IntroducedTypeParameters.FirstOrDefault(t => t.Name == name);
+                presetTypeArgs.Add(closedPresets.TryGetValue(name, out var closed) ? closed : name);
+            }
+
+            var presetMethodTypeParams = nextStage.IntroducedTypeParameters
+                .Where(static tp => tp.PresetType is null)
+                .Select(static tp => tp.Name)
+                .ToImmutableArray();
+
+            var presetWhere = nextStage.IntroducedTypeParameters
+                .Where(static tp => tp.PresetType is null)
+                .Select(static tp => TypeForgeEmitter.BuildWhereClause(tp))
+                .Where(static w => w is not null)
+                .Select(static w => w!)
+                .ToImmutableArray();
+
+            var presetParams = hasValuePreset
+                ? nextStage.Parameters.Where(static p => p.PresetValue is null).ToImmutableArray()
+                : nextStage.Parameters;
+
+            EmitTransition(sb, nextStage, targetName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, presetParams, PresetArgs(fieldRefs, nextStage.Parameters));
+            return;
+        }
+
+        if (!hasValuePreset)
         {
             return;
         }
 
-        if (TryEmitPresetSkip(sb, ctx, nextStage, stageIndex, fieldRefs, out _))
+        // Value-preset variant: only the free parameters are explicit; the preset ones use the member.
+        var freeParams = nextStage.Parameters
+            .Where(static p => p.PresetValue is null)
+            .ToImmutableArray();
+
+        if (freeParams.Length == 0 &&
+            nextStage.IntroducedTypeParameters.All(static tp => tp.PresetType is not null) &&
+            TryEmitValuePresetSkip(sb, ctx, nextStage, stageIndex, fieldRefs))
         {
             return;
         }
 
-        var closedPresets = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var tp in nextStage.IntroducedTypeParameters.Where(static tp => tp.PresetType is not null))
-        {
-            closedPresets[tp.Name] = ClosePreset(tp.PresetType!, tp);
-        }
-
-        var presetTypeArgs = new List<string>(targetTypeArgs.Length);
-
-        foreach (var name in targetTypeArgs)
-        {
-            var tp = nextStage.IntroducedTypeParameters.FirstOrDefault(t => t.Name == name);
-            presetTypeArgs.Add(closedPresets.TryGetValue(name, out var closed) ? closed : name);
-        }
-
-        var presetMethodTypeParams = nextStage.IntroducedTypeParameters
-            .Where(static tp => tp.PresetType is null)
-            .Select(static tp => tp.Name)
-            .ToImmutableArray();
-
-        var presetWhere = nextStage.IntroducedTypeParameters
-            .Where(static tp => tp.PresetType is null)
-            .Select(static tp => TypeForgeEmitter.BuildWhereClause(tp))
-            .Where(static w => w is not null)
-            .Select(static w => w!)
-            .ToImmutableArray();
-
-        EmitTransition(sb, nextStage, targetName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, fieldRefs, closedPresets);
+        EmitTransition(sb, nextStage, targetName, targetTypeArgs, freeMethodTypeParams, freeWhere, freeParams, PresetArgs(fieldRefs, nextStage.Parameters));
     }
+
+    private static string[] NameArgs(string[] fieldRefs, ImmutableArray<ParameterModel> parameters)
+        => fieldRefs.Concat(parameters.Select(static p => p.Name)).ToArray();
+
+    private static string[] PresetArgs(string[] fieldRefs, ImmutableArray<ParameterModel> parameters)
+        => fieldRefs.Concat(parameters.Select(static p => p.PresetValue ?? p.Name)).ToArray();
 
     /// <summary>
     ///     A stage whose preset transition would accept neither values nor a generic (every introduced
@@ -531,9 +577,107 @@ internal static class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitTransition(sb, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, fieldRefs, closedPresets);
+        EmitTransition(sb, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, target.Parameters, PresetArgs(fieldRefs, target.Parameters), closedPresets);
 
         skipped = true;
+        return true;
+    }
+
+    /// <summary>
+    ///     A stage whose preset variant would accept neither a value (every parameter is
+    ///     <c>[Preset]</c>) nor a generic is useless on its own: instead of emitting an empty
+    ///     method that just creates it, the generator jumps straight to the next useful stage, carrying
+    ///     the preset member values forward.
+    /// </summary>
+    private static bool TryEmitValuePresetSkip(StringBuilder sb, TypeForgeEmitContext ctx, StageModel nextStage, int stageIndex, string[] fieldRefs)
+    {
+        var isUseless = nextStage.Parameters.Length > 0 &&
+            nextStage.Parameters.All(static p => p.PresetValue is not null) &&
+            nextStage.IntroducedTypeParameters.All(static tp => tp.PresetType is not null);
+
+        if (!isUseless)
+        {
+            return false;
+        }
+
+        // Walk forward, folding in every useless stage (value-preset or type-preset) until a useful
+        // non-build stage is found.
+        var valueExpressions = new List<string>();
+        var closedPresets = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var p in nextStage.Parameters)
+        {
+            valueExpressions.Add(p.PresetValue!);
+        }
+
+        foreach (var tp in nextStage.IntroducedTypeParameters.Where(static tp => tp.PresetType is not null))
+        {
+            closedPresets[tp.Name] = ClosePreset(tp.PresetType!, tp);
+        }
+
+        var targetIndex = stageIndex + 2;
+        while (targetIndex < ctx.Stages.Length && !ctx.Stages[targetIndex].IsBuild)
+        {
+            var candidate = ctx.Stages[targetIndex];
+            var candidateUseless =
+                (candidate.Parameters.Length == 0 &&
+                 candidate.IntroducedTypeParameters.Length > 0 &&
+                 candidate.IntroducedTypeParameters.All(static tp => tp.PresetType is not null)) ||
+                (candidate.Parameters.Length > 0 &&
+                 candidate.Parameters.All(static p => p.PresetValue is not null) &&
+                 candidate.IntroducedTypeParameters.All(static tp => tp.PresetType is not null));
+
+            if (!candidateUseless)
+            {
+                break;
+            }
+
+            foreach (var p in candidate.Parameters)
+            {
+                valueExpressions.Add(p.PresetValue!);
+            }
+
+            foreach (var tp in candidate.IntroducedTypeParameters.Where(static tp => tp.PresetType is not null))
+            {
+                closedPresets[tp.Name] = ClosePreset(tp.PresetType!, tp);
+            }
+
+            targetIndex++;
+        }
+
+        // If we ran past the last real stage into the build stage, keep the plain preset method.
+        if (targetIndex >= ctx.Stages.Length || ctx.Stages[targetIndex].IsBuild)
+        {
+            return false;
+        }
+
+        var target = ctx.Stages[targetIndex];
+        var targetName = ctx.StageTypeName(targetIndex);
+        var targetTypeArgs = ctx.AccumulatedTypeParameters(targetIndex);
+
+        var closedArgs = targetTypeArgs
+            .Select(name => closedPresets.TryGetValue(name, out var closed) ? closed : name)
+            .ToImmutableArray();
+
+        var methodTypeParams = target.IntroducedTypeParameters
+            .Where(static tp => tp.PresetType is null)
+            .Select(static tp => tp.Name)
+            .ToImmutableArray();
+
+        var whereClauses = target.IntroducedTypeParameters
+            .Where(static tp => tp.PresetType is null)
+            .Select(static tp => TypeForgeEmitter.BuildWhereClause(tp))
+            .Where(static w => w is not null)
+            .Select(static w => w!)
+            .ToImmutableArray();
+
+        var ctorArgs = fieldRefs
+            .Concat(valueExpressions)
+            .Concat(target.Parameters.Select(static p => p.PresetValue ?? p.Name))
+            .ToArray();
+
+        EmitTransition(sb, target, targetName, closedArgs, methodTypeParams, whereClauses, target.Parameters, ctorArgs);
+
         return true;
     }
 
@@ -544,7 +688,8 @@ internal static class TypeForgeEmitter
         ImmutableArray<string> targetTypeArgs,
         ImmutableArray<string> methodTypeParams,
         ImmutableArray<string> whereClauses,
-        string[] fieldRefs,
+        ImmutableArray<ParameterModel> parameters,
+        IReadOnlyList<string> ctorArgs,
         IReadOnlyDictionary<string, string>? substitutions = null)
     {
         sb.Append("        public ").Append(targetName);
@@ -553,7 +698,7 @@ internal static class TypeForgeEmitter
 
         AppendTypeParamList(sb, methodTypeParams);
         sb.Append('(');
-        EmitParameterList(sb, nextStage.Parameters, substitutions);
+        EmitParameterList(sb, parameters, substitutions);
         sb.Append(')');
 
         foreach (var where in whereClauses)
@@ -562,10 +707,9 @@ internal static class TypeForgeEmitter
             sb.Append("            ").Append(where);
         }
 
-        var argNames = fieldRefs.Concat(nextStage.Parameters.Select(static p => p.Name)).ToArray();
         sb.Append("        => new ").Append(targetName);
         AppendTypeArgList(sb, targetTypeArgs);
-        sb.Append('(').Append(string.Join(", ", argNames)).AppendLine(");");
+        sb.Append('(').Append(string.Join(", ", ctorArgs)).AppendLine(");");
         sb.AppendLine();
     }
 

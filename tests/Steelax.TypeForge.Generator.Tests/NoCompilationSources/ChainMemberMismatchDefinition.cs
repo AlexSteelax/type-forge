@@ -12,7 +12,7 @@ namespace Steelax.TypeForge.Generator.Tests
         [ConstructFor]
         [StepWith(0, "PartitionBy")]
         [StepWith(1, "Accumulate")]
-        static Fuse<(TKey, TValue)> Build<TKey, TValue, [StepFor(1), TypePreset(typeof(RestrictedStruct<>))] THasher>(
+        static Fuse<(TKey, TValue)> Build<TKey, TValue, [StepFor(1), Preset(typeof(RestrictedStruct<>))] THasher>(
             Fuse<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options)

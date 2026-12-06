@@ -4,7 +4,7 @@ namespace Steelax.TypeForge.Tests;
 
 /// <summary>
 ///     An alternative terminal path declared with <c>[ConstructFor(inherit = true)]</c>: it reuses the
-///     primary stage chain but adds its own terminal generic with <c>[TypePreset]</c>, so the final
+///     primary stage chain but adds its own terminal generic with <c>[Preset]</c>, so the final
 ///     step is available both with a free generic and with the preset type pre-applied.
 /// </summary>
 [TypeForgeBuilder]
@@ -28,7 +28,7 @@ public partial struct InheritedPresetBuilder
     }
 
     [ConstructFor(inherit = true)]
-    static Fuse<(TKey, TValue, TWarm)> Build<TValue, TKey, [TypePreset(typeof(RestrictedStruct<>))] TWarm>(
+    static Fuse<(TKey, TValue, TWarm)> Build<TValue, TKey, [Preset(typeof(RestrictedStruct<>))] TWarm>(
         Fuse<TValue> left,
         MapSelector<TValue, TKey> keySelector,
         CustomOptions options,

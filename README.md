@@ -49,7 +49,7 @@ public partial struct WarmingBuilder
     [StepWith(1, nameof(StepNames.WithHasher))]
     [StepWith(2, nameof(StepNames.Prefetch))]
     [StepWith(3, nameof(StepNames.Accumulate))]
-    static Fuse<(TKey, TValue, TGroup, TWarm)> Build<TKey, TValue, TGroup, TWarm, [StepFor(1), TypePreset(typeof(DefaultHasher<>))] THasher>(
+    static Fuse<(TKey, TValue, TGroup, TWarm)> Build<TKey, TValue, TGroup, TWarm, [StepFor(1), Preset(typeof(DefaultHasher<>))] THasher>(
         Fuse<TValue> left,
         [StepFor(0)] MapSelector<TValue, TKey> keySelector,
         WarmOptions options,
@@ -134,7 +134,7 @@ var pipe = new WarmingBuilder()
 
 Because the chain is encoded in **generic parameters**, an invalid sequence fails to compile: you cannot call
 `Prefetch` before `PartitionBy`, and the types of `jobFactory` and `keySelector` are forced to agree on `TKey`
-(the hasher generic stays threaded through the chain, pre-applied to its default when `[TypePreset]` skips
+(the hasher generic stays threaded through the chain, pre-applied to its default when `[Preset]` skips
 the `WithHasher` stage).
 
 ---
@@ -155,6 +155,9 @@ The generator infers the chain from the primary `[ConstructFor]` method's signat
 - There is no default stage: the first stage is the one with the lowest explicit order.
 - The **terminal build stage** is the trailing "undefined" stage; its non-`[StepFor]` parameters
   become the arguments of the generated build methods.
+- Parameters may carry ordinary C# default values (`int retries = 3`); the literal is copied verbatim
+  onto the generated stage methods, so callers can omit the argument and the declared default is used.
+  Combining a default with `[Preset]` on the same parameter is an error (`TFG0008`).
 
 ### The builder is carried through the chain
 
@@ -190,7 +193,7 @@ absent, the fallback is `Next`.
 Exactly one plain `[ConstructFor]` method (the **primary**) defines the stage chain. Any number of
 `[ConstructFor(inherit = true)]` methods reuse that chain and differ only in the terminal call: their
 own return type, terminal arguments and new generic parameters. They inherit the whole stage markup —
-`[StepFor]`, `[StepWith]` and `[TypePreset]` on a generic declared by the primary may only be declared on
+`[StepFor]`, `[StepWith]` and `[Preset]` on a generic declared by the primary may only be declared on
 the primary.
 
 `[StepWith]` is **forbidden on inherited methods** (`TFG0004` enforces this).
@@ -198,10 +201,20 @@ the primary.
 A `[ConstructFor]` method may be `async` and return a `Task` (or `Task<T>`): the generated terminal
 method simply forwards the returned task, so no special handling is needed.
 
+`[Preset(name)]` on a `[StepFor]` parameter is a **value preset**: the transition is generated with
+the parameter explicit and without it — the preset flavour substitutes the named builder member
+(`const`/`static readonly`/`readonly` field, or a parameterless `static`/instance method invoked
+for a dynamic default), e.g. `.PickName()` instead of `.PickName("Mixed")`. On a **generic
+parameter** the same string target closes the type directly from the factory's return type
+(`DefaultHasher<TKey> GetDefaultHasher()` closes `THasher`), avoiding the constraint-driven
+resolution of `[Preset(typeof(...))]`. A stage that only swaps in presets — a type-preset-only
+stage (like `WithHasher`) or a stage whose every member is a preset value — is skipped by the
+preset flavour, which jumps straight to the next useful step.
+
 Every `[ConstructFor]` method produces a terminal method on the last stage, **named after the method
 itself** — so `[ConstructFor]` method names are arbitrary and meaningful (`Build`, `AsCat`, `AsDog`),
 and alternative paths end under their own names. The terminal arguments and generics come from the
-method's signature (two terminal methods when a terminal generic carries `[TypePreset]`: the free
+method's signature (two terminal methods when a terminal generic carries `[Preset]`: the free
 flavour and the pre-applied one). The generated call mirrors the
 **user method declaration order** for both generic arguments and parameters — so there is no risk of the generator
 guessing a different type order than the one the `Build` implementation expects.
@@ -323,7 +336,8 @@ var dog = new PetBuilder()
 | `[ConstructFor(inherit)]` | `method` (static or instance) | Marks a build method as a terminal path. Exactly one plain `[ConstructFor]` (`inherit: false`, the default) defines the stage chain; additional `[ConstructFor(inherit = true)]` methods reuse it as alternative terminal paths. |
 | `[StepFor(order)]`       | `parameter` / `generic parameter` | Assigns the element to an explicit stage `Stage{order}Args` (`uint`). Parameters without it form the trailing "undefined" stage (order `0` is emitted as `StageArgs`). |
 | `[StepWith(order, name)]`| `method` (repeatable, primary only) | Overrides the derived stage method name for stage `order`. Forbidden on inherited methods. |
-| `[TypePreset(typeof(...))]` | `generic parameter`           | Splits the owning transition into two flavours: a free generic one and one substituting the preset type. On a build-stage generic (or an inheritor's own new generic) it splits the terminal method instead. |
+| `[Preset(typeof(...))]` | `generic parameter`           | Splits the owning transition into two flavours: a free generic one and one substituting the preset type. On a build-stage generic (or an inheritor's own new generic) it splits the terminal method instead. A `typeof(...)` target on a parameter cannot provide a value and is an error (`TFG0009`). |
+| `[Preset(name)]`      | `parameter` / `generic parameter` | Splits the owning transition into two flavours: one with the member explicit, and one using the named builder member's value — a `const`/`static readonly`/`readonly` field or a parameterless `static`/instance method. On a `[StepFor]` parameter it substitutes the value; on a generic parameter it closes the type directly from the factory's return type (no constraint-driven resolution). Must not be combined with an explicit default value (`TFG0008`). |
 
 ---
 
@@ -334,9 +348,12 @@ var dog = new PetBuilder()
 | `TFG0001` | Error | `[StepWith(order, name)]` does not match any `[StepFor(order)]` — every `[StepWith]` must name an explicitly declared stage; the name is ignored. |
 | `TFG0002` | Error | The builder declares only `[ConstructFor(inherit = true)]` methods — a plain `[ConstructFor]` primary is required. |
 | `TFG0003` | Error | More than one plain `[ConstructFor]` method — exactly one primary defines the stage chain. |
-| `TFG0004` | Error | An inherited `[ConstructFor(inherit = true)]` method declares stage markup — `[StepWith]`, `[StepFor]`, or `[TypePreset]` on a generic declared by the primary. |
+| `TFG0004` | Error | An inherited `[ConstructFor(inherit = true)]` method declares stage markup — `[StepWith]`, `[StepFor]`, or `[Preset]` on a generic declared by the primary. |
 | `TFG0005` | Error | An inherited `[ConstructFor(inherit = true)]` method omits a primary chain member (stage parameter or stage generic) by name. |
 | `TFG0006` | Error | An inherited `[ConstructFor(inherit = true)]` method declares a chain member with a different type or constraint — it must match the primary by name and type. |
+| `TFG0007` | Error | The `[Preset]` target is not a field or a parameterless method of the builder type. |
+| `TFG0008` | Error | A parameter has both `[Preset]` and an explicit default value — competing ways to omit the argument; keep only one. |
+| `TFG0009` | Error | A `[Preset(typeof(...))]` target cannot provide a value for a parameter — use a member name, or put the type target on a generic parameter. |
 
 ---
 
@@ -363,11 +380,14 @@ deliberately minimal and refuses to guess beyond them.
    such as `TKey` must keep the same name across every stage where it is reused (`MapSelector<TValue, TKey>` →
    `IWarmPolicy<TKey>` → `IJobFactory<TKey, TWarm>` → ...). There is no separate "alias" concept in the model.
 
-2. **`[TypePreset]` closure is constraint-driven.** An open preset type (e.g. `DefaultHasher<>`) is closed by
-   matching the constraint interface of the owning generic parameter (`IHashProvider<TKey>`) against the interfaces
+2. **Type-based `[Preset(typeof(...))]` closure is constraint-driven.** An open preset type
+   (e.g. `DefaultHasher<>`) is closed by matching the constraint interface of the owning generic parameter
+   (`IHashProvider<TKey>`) against the interfaces
    the preset implements. The preset stays open — and the generated code does not compile — when the owning
    parameter's constraint is not a matching interface (a `class`/`new()`/concrete-type constraint only), or when
-   no constraint interface has the same arity as the preset.
+   no constraint interface has the same arity as the preset. A **member-based** `[Preset(nameof(Factory))]` on a
+   generic parameter bypasses this: it closes the type directly from the factory's return type, so no constraint
+   interface is required.
 
 3. **Stages accumulate identically across terminals.** Alternative build paths are declared as
    `[ConstructFor(inherit = true)]` and fully inherit the primary chain: they must keep the primary's

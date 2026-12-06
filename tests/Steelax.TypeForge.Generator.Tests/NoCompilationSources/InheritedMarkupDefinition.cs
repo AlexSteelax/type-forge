@@ -4,7 +4,7 @@ using Steelax.TypeForge.Generator.Tests.Common;
 namespace Steelax.TypeForge.Generator.Tests
 {
     // An inheritor must not carry stage markup of its own: [StepWith] on the method, [StepFor] on a
-    // parameter or a generic, and [TypePreset] on a generic declared by the primary are all forbidden.
+    // parameter or a generic, and [Preset] on a generic declared by the primary are all forbidden.
     // The generator must emit TFG0004 (error).
     [TypeForgeBuilder]
     public partial struct InheritedMarkupBuilder
@@ -21,7 +21,7 @@ namespace Steelax.TypeForge.Generator.Tests
 
         [ConstructFor(inherit = true)]
         [StepWith(0, "Warm")]
-        static Fuse<(TValue, TKey, TWarm)> Build<TValue, TKey, [TypePreset(typeof(RestrictedStruct<>))] TWarm>(
+        static Fuse<(TValue, TKey, TWarm)> Build<TValue, TKey, [Preset(typeof(RestrictedStruct<>))] TWarm>(
             Fuse<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options,

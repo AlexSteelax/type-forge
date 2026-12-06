@@ -13,7 +13,7 @@ namespace Steelax.TypeForge.Generator.Tests
         [StepWith(1, nameof(StepNames.WithHasher))]
         [StepWith(2, nameof(StepNames.Prefetch))]
         [StepWith(3, nameof(StepNames.Accumulate))]
-        static Fuse<(TKey, TValue, TGroup, TWarm)> Build<TKey, TValue, TGroup, TWarm, [StepFor(1), TypePreset(typeof(RestrictedStruct<>))] THasher>(
+        static Fuse<(TKey, TValue, TGroup, TWarm)> Build<TKey, TValue, TGroup, TWarm, [StepFor(1), Preset(typeof(RestrictedStruct<>))] THasher>(
             Fuse<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options,

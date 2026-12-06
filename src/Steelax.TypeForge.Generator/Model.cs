@@ -49,7 +49,7 @@ internal sealed record TypeParamModel(
 /// <summary>A terminal build path produced from one <c>[ConstructFor]</c> method. The generator calls
 /// the user-provided build method (<see cref="BuildMethodModel.BuildMethodName"/>) with the
 /// declaration-order generics and parameters. When any of the method's own generic parameters carries
-/// <c>[TypePreset]</c>, two terminal methods are emitted: one with the free generic, and one
+/// <c>[Preset]</c>, two terminal methods are emitted: one with the free generic, and one
 /// substituting the preset type.</summary>
 internal sealed record BuildMethodModel(
     string MethodName,
@@ -61,7 +61,7 @@ internal sealed record BuildMethodModel(
     ImmutableArray<string> InvocationTypeArguments,
     ImmutableArray<string> InvocationArguments);
 
-internal sealed record ParameterModel(string Name, ITypeSymbol Type, string? DefaultValue = null);
+internal sealed record ParameterModel(string Name, ITypeSymbol Type, string? DefaultValue = null, string? PresetValue = null);
 
 /// <summary>The outcome of analyzing one builder: the model (if any) plus reported diagnostics.</summary>
 internal sealed record TypeForgeResult(BuilderModel? Model, ImmutableArray<Diagnostic> Diagnostics);

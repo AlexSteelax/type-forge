@@ -29,9 +29,9 @@ public partial struct SkipChainBuilder
 
     static Fuse<(TValue, TA, TB, TC)> End<
         [StepFor(0)] TValue,
-        [StepFor(0), TypePreset(typeof(RestrictedStruct<>))] TA,
-        [StepFor(1), TypePreset(typeof(SecondRestrictedStruct<>))] TB,
-        [StepFor(2), TypePreset(typeof(ThirdRestrictedStruct<>))] TC>(
+        [StepFor(0), Preset(typeof(RestrictedStruct<>))] TA,
+        [StepFor(1), Preset(typeof(SecondRestrictedStruct<>))] TB,
+        [StepFor(2), Preset(typeof(ThirdRestrictedStruct<>))] TC>(
         Fuse<TValue> left,
         CustomOptions options,
         [StepFor(3)] IFactory<TValue, TA, TB, TC> finalFactory)

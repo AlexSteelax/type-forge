@@ -4,7 +4,7 @@ namespace Steelax.TypeForge.Tests;
 
 /// <summary>
 ///     A builder with two generics introduced without <c>[StepFor]</c>: both are picked up by their first
-///     mention in the stage parameter types. One of them (<c>THasher</c>) carries <c>[TypePreset]</c>, so the
+///     mention in the stage parameter types. One of them (<c>THasher</c>) carries <c>[Preset]</c>, so the
 ///     transition into the stage is available in two flavours — with both generics free, or with only the
 ///     free one while the preset is pre-applied.
 /// </summary>
@@ -20,7 +20,7 @@ public partial struct DualPresetBuilder
     [ConstructFor]
     [StepWith(0, nameof(StepNames.Warm))]
     [StepWith(1, nameof(StepNames.Sink))]
-    static Fuse<(TValue, TKey, THasher)> Build<TValue, TKey, [TypePreset(typeof(RestrictedStruct<>))] THasher>(
+    static Fuse<(TValue, TKey, THasher)> Build<TValue, TKey, [Preset(typeof(RestrictedStruct<>))] THasher>(
         Fuse<TValue> left,
         CustomOptions options,
         [StepFor(0)] IFactory<TKey, THasher> warmFactory,
