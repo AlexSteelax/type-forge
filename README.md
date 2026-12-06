@@ -64,10 +64,9 @@ public partial struct WarmingBuilder
     }
 
     // A second terminal path that reuses the same stage chain: it declares every chain member and
-    // supplies its own argument (warmAccumulatorFactory) on the trailing "undefined" stage, under its
-    // own [DoneWith]-named terminal.
+    // supplies its own argument (warmAccumulatorFactory) at the terminal; the terminal methods are
+    // named after the [ConstructFor] methods themselves.
     [ConstructFor(inherit = true)]
-    [DoneWith("LeftOptionsWarm")]
     static Fuse<(TKey, TValue, TWarm)> Build<TKey, TValue, TGroup, TWarm, THasher>(
         Fuse<TValue> left, MapSelector<TValue, TKey> keySelector, WarmOptions options,
         IWarmPolicy<TKey> policy, IJobFactory<TKey, TWarm> jobFactory,
@@ -99,8 +98,9 @@ public partial class ContextBuilder<T>(T context)   // or: struct / record / rec
 }
 ```
 
-> Note: parameters **without** `[StepFor]` (`left`, `options`) form the trailing "undefined" stage
-> (`LeftOptions`), which by default is the terminal build stage. Parameters tagged with `[StepFor(n)]`
+> Note: parameters **without** `[StepFor]` (`left`, `options`) form the trailing "undefined" stage,
+> which by default is the terminal build stage; the terminal method is named after the `[ConstructFor]`
+> method itself (`Build`). Parameters tagged with `[StepFor(n)]`
 > form `Stage{n}Args` (order `0` is a legitimate explicit stage, emitted as `StageArgs`).
 
 ### Generated API
@@ -117,7 +117,7 @@ public partial struct WarmingBuilder
     public readonly ref struct StageArgs<TValue, TKey> { /* ... */ public Stage1Args<TValue, TKey, THasher> WithHasher<THasher>() ... public Stage2Args<TValue, TKey, DefaultHasher<TKey>, TWarm> Prefetch<TWarm>(...) }
     public readonly ref struct Stage1Args<TValue, TKey, THasher> { /* ... */ public Stage2Args<TValue, TKey, THasher, TWarm> Prefetch<TWarm>(...) }
     public readonly ref struct Stage2Args<TValue, TKey, THasher, TWarm> { /* ... */ public Stage3Args<TValue, TKey, THasher, TWarm, TGroup> Accumulate<TGroup>(IFactory<TKey, TValue, TGroup> accumulatorFactory) }
-    public readonly ref struct Stage3Args<TValue, TKey, THasher, TWarm, TGroup> { /* ... */ public ... LeftOptions(Fuse<TValue> left, WarmOptions options) }
+    public readonly ref struct Stage3Args<TValue, TKey, THasher, TWarm, TGroup> { /* ... */ public ... Build(Fuse<TValue> left, WarmOptions options) }
 }
 ```
 
@@ -129,7 +129,7 @@ var pipe = new WarmingBuilder()
     .PartitionBy(selector)
     .Prefetch(policy, jobFactory)
     .Accumulate(accumulatorFactory)
-    .LeftOptions(left, options);
+    .Build(left, options);
 ```
 
 Because the chain is encoded in **generic parameters**, an invalid sequence fails to compile: you cannot call
@@ -146,17 +146,15 @@ The generator infers the chain from the primary `[ConstructFor]` method's signat
 ### Stage derivation
 
 - A **parameter without `[StepFor]`** forms the trailing "undefined" stage, one order above the max
-  `[StepFor]` order (e.g. `PartitionBy(...).Accumulate(...).LeftOptions(left, options)`); by default it
+  `[StepFor]` order (e.g. `PartitionBy(...).Accumulate(...).Build(left, options)`); by default it
   is the terminal build stage. A parameter tagged `[StepFor(order)]` belongs to `Stage{order}Args`
   (order `0` is a legitimate explicit stage, emitted as `StageArgs`).
 - A **generic parameter** tagged `[StepFor(order)]` is introduced by that stage.
 - An **untagged generic parameter** is introduced by the first stage in which it appears in any parameter type
   (first-appearance order). So `TKey` in `MapSelector<TValue, TKey>` at `order 0` is introduced by `PartitionBy`.
 - There is no default stage: the first stage is the one with the lowest explicit order.
-- The **terminal build stage** is either the trailing "undefined" stage (its non-`[StepFor]` parameters
-  become the arguments of the generated build methods), or — when someone declares `[SealWith]` — a
-  **strictly empty** terminal stage above it (no arguments, no generics; each path exits through its own
-  terminal name).
+- The **terminal build stage** is the trailing "undefined" stage; its non-`[StepFor]` parameters
+  become the arguments of the generated build methods.
 
 ### The builder is carried through the chain
 
@@ -179,50 +177,32 @@ Every stage struct stores the builder instance (`_builder`) and forwards it to t
 Stage names come from `[StepWith(order, name)]` on the build method — every `[StepWith]` **must match a
 `[StepFor(order)]`** (parameter or generic); an unmatched order is `TFG0001` (error) and the name is
 ignored. Otherwise they are derived: parameter names
-are **pascal-cased and concatenated** (`left, options` → `LeftOptions`); if a stage has no parameters, the names of
+are **pascal-cased and concatenated** (`policy, jobFactory` → `PolicyJobFactory`); if a stage has no parameters, the names of
 its **introduced generic parameters** are used with a leading `T` stripped (`THasher` → `Hasher`). If both are
-absent, the fallback is `Next`. The trailing "undefined" stage is named with `[DoneWith]` (or derived).
+absent, the fallback is `Next`.
 
 > **TFG0001 (error).** A `[StepWith(order, name)]` whose `order` has neither `[StepFor]`-tagged parameters
-> nor `[StepFor]`-tagged generic parameters refers to a nonexistent stage (including the trailing
-> "undefined" stage, which is named via `[DoneWith]` instead). The generator reports the error and ignores
-> that name, connecting the neighbouring stages directly.
+> nor `[StepFor]`-tagged generic parameters refers to a nonexistent stage. The generator reports the error
+> and ignores that name, connecting the neighbouring stages directly.
 
 ### Terminal build calls
 
 Exactly one plain `[ConstructFor]` method (the **primary**) defines the stage chain. Any number of
 `[ConstructFor(inherit = true)]` methods reuse that chain and differ only in the terminal call: their
-own return type and, when the chain is not sealed, their own terminal arguments and new generic
-parameters. They inherit the whole stage markup — `[StepFor]`, `[StepWith]` and `[TypePreset]` on a
-generic declared by the primary may only be declared on the primary.
+own return type, terminal arguments and new generic parameters. They inherit the whole stage markup —
+`[StepFor]`, `[StepWith]` and `[TypePreset]` on a generic declared by the primary may only be declared on
+the primary.
 
-The terminal is named and shaped with two dedicated attributes:
+`[StepWith]` is **forbidden on inherited methods** (`TFG0004` enforces this).
 
-- **`[SealWith(name)]`** seals the chain: the first `[SealWith]` (the primary's, or the first
-  inheritor's when the primary has none) adds an empty terminal stage above the trailing "undefined"
-  stage. The sealed terminal is **strictly empty** — no generics, no arguments: every path exits
-  through its own terminal name (`Sealed()` / `AsDog()` / `AsCat()`), e.g.
-  `PartitionBy(...).Accumulate(...).LeftOptions(...).AsDog()`. Always allowed on inheritors.
-- **`[DoneWith(name)]`** names the trailing "undefined" stage instead of the derived `LeftOptions`. On
-  an inheritor it renames its own terminal when the chain is **not** sealed (the terminal is the
-  trailing stage), and is allowed only when the primary declares no `[SealWith]`.
+A `[ConstructFor]` method may be `async` and return a `Task` (or `Task<T>`): the generated terminal
+method simply forwards the returned task, so no special handling is needed.
 
-Because the sealed terminal is empty, a path's own arguments (e.g. an inheritor's `warmFactory`) are
-supplied on the **shared trailing "undefined" stage** as overloads of the same step name
-(`LeftOptions(left, options, warmFactory)`), and paths that share the same trailing arguments produce a
-single overload (`TFG0006` requires matching trailing arguments among inheritors on a sealed terminal).
-
-`[StepWith]` is **forbidden on inherited methods** — the terminal name is controlled exclusively by
-`[SealWith]`/`[DoneWith]` (`TFG0004` enforces this).
-
-The name of a `[ConstructFor]` method is arbitrary (the examples conventionally use `Build`): the
-generator locates terminal paths by the attribute alone and emits the terminal invocation with the
-method's actual name.
-
-Every `[ConstructFor]` method produces a terminal method on the last stage — strictly empty when the
-chain is sealed, otherwise its arguments and generics come from the method's signature (two terminal
-methods when a terminal generic carries `[TypePreset]`: the free flavour and the pre-applied one). The
-generated call mirrors the
+Every `[ConstructFor]` method produces a terminal method on the last stage, **named after the method
+itself** — so `[ConstructFor]` method names are arbitrary and meaningful (`Build`, `AsCat`, `AsDog`),
+and alternative paths end under their own names. The terminal arguments and generics come from the
+method's signature (two terminal methods when a terminal generic carries `[TypePreset]`: the free
+flavour and the pre-applied one). The generated call mirrors the
 **user method declaration order** for both generic arguments and parameters — so there is no risk of the generator
 guessing a different type order than the one the `Build` implementation expects.
 
@@ -291,9 +271,8 @@ var pet = new PetConfigurator<Pet>(existingPet)
 
 ### Pattern: polymorphic terminals (AsDog / AsCat)
 
-The chain is sealed: every path exits through its own **strictly empty** terminal (`AsDog()` /
-`AsCat()` — no arguments, no generics), and each path's own argument is supplied on the shared
-trailing "undefined" stage as an overload of the same step name.
+Alternative paths share the same stage chain and end on the same last stage, each terminal method
+named after its own `[ConstructFor]` method:
 
 ```csharp
 public sealed record Pet(string Nickname, string Breed, int Temperament, bool IsTailDocked);
@@ -304,40 +283,34 @@ public partial struct PetBuilder
     enum StepNames { PickName, PickTemper }
 
     [ConstructFor]
-    [SealWith("AsCat")]
-    [DoneWith("GiveTail")]
     [StepWith(0, nameof(StepNames.PickName))]
     [StepWith(1, nameof(StepNames.PickTemper))]
-    static Pet Build(string nickname, [StepFor(0)] string breed, [StepFor(1)] int temperament)
+    static Pet AsCat(string nickname, [StepFor(0)] string breed, [StepFor(1)] int temperament)
     {
         return new Pet(nickname, breed, temperament, IsTailDocked: false);
     }
 
     [ConstructFor(inherit = true)]
-    [SealWith("AsDog")]
-    static Pet Build(string nickname, string breed, int temperament, bool isTailDocked)
+    static Pet AsDog(string nickname, string breed, int temperament, bool isTailDocked)
     {
         return new Pet(nickname, breed, temperament, isTailDocked);
     }
 }
 ```
 
-The cat path supplies only the shared parts, the dog path adds its own argument (only dogs have their
-tails docked) on the shared trailing stage `GiveTail`, and both finalize through their own empty
-terminal:
+The cat path keeps only the shared parts; the dog path ends under its own name with its own argument
+(only dogs have their tails docked):
 
 ```csharp
 var cat = new PetBuilder()
     .PickName("Siamese")
     .PickTemper(5)
-    .GiveTail("Murka")
-    .AsCat();
+    .AsCat("Murka");
 
 var dog = new PetBuilder()
     .PickName("Doberman")
     .PickTemper(8)
-    .GiveTail("Rex", true)
-    .AsDog();
+    .AsDog("Rex", true);
 ```
 
 ---
@@ -350,8 +323,6 @@ var dog = new PetBuilder()
 | `[ConstructFor(inherit)]` | `method` (static or instance) | Marks a build method as a terminal path. Exactly one plain `[ConstructFor]` (`inherit: false`, the default) defines the stage chain; additional `[ConstructFor(inherit = true)]` methods reuse it as alternative terminal paths. |
 | `[StepFor(order)]`       | `parameter` / `generic parameter` | Assigns the element to an explicit stage `Stage{order}Args` (`uint`). Parameters without it form the trailing "undefined" stage (order `0` is emitted as `StageArgs`). |
 | `[StepWith(order, name)]`| `method` (repeatable, primary only) | Overrides the derived stage method name for stage `order`. Forbidden on inherited methods. |
-| `[SealWith(name)]`       | `method` (primary or inherited)   | Names and seals the terminal build method: the first `[SealWith]` adds a strictly empty terminal stage (no generics, no arguments) above the trailing "undefined" stage. |
-| `[DoneWith(name)]`       | `method` (primary or inherited)   | Names the trailing "undefined" stage. On an inherited method it renames its own terminal and is allowed only when the primary declares no `[SealWith]`. |
 | `[TypePreset(typeof(...))]` | `generic parameter`           | Splits the owning transition into two flavours: a free generic one and one substituting the preset type. On a build-stage generic (or an inheritor's own new generic) it splits the terminal method instead. |
 
 ---
@@ -363,9 +334,9 @@ var dog = new PetBuilder()
 | `TFG0001` | Error | `[StepWith(order, name)]` does not match any `[StepFor(order)]` — every `[StepWith]` must name an explicitly declared stage; the name is ignored. |
 | `TFG0002` | Error | The builder declares only `[ConstructFor(inherit = true)]` methods — a plain `[ConstructFor]` primary is required. |
 | `TFG0003` | Error | More than one plain `[ConstructFor]` method — exactly one primary defines the stage chain. |
-| `TFG0004` | Error | An inherited `[ConstructFor(inherit = true)]` method declares stage markup — `[StepWith]`, `[StepFor]`, `[DoneWith]` when the primary declares `[SealWith]`, or `[TypePreset]` on a generic declared by the primary. |
+| `TFG0004` | Error | An inherited `[ConstructFor(inherit = true)]` method declares stage markup — `[StepWith]`, `[StepFor]`, or `[TypePreset]` on a generic declared by the primary. |
 | `TFG0005` | Error | An inherited `[ConstructFor(inherit = true)]` method omits a primary chain member (stage parameter or stage generic) by name. |
-| `TFG0006` | Error | Inherited `[ConstructFor(inherit = true)]` methods sharing a sealed terminal declare different trailing-stage arguments or generics — they must coincide. |
+| `TFG0006` | Error | An inherited `[ConstructFor(inherit = true)]` method declares a chain member with a different type or constraint — it must match the primary by name and type. |
 
 ---
 
@@ -401,11 +372,9 @@ deliberately minimal and refuses to guess beyond them.
 3. **Stages accumulate identically across terminals.** Alternative build paths are declared as
    `[ConstructFor(inherit = true)]` and fully inherit the primary chain: they must keep the primary's
    stage parameter names (`keySelector`, `policy`, `jobFactory`, ...) and stage generics, and may not
-   re-declare any stage markup except their own terminal name (`TFG0004`/`TFG0005` catch violations).
-   The chain itself is shared; only the terminal call differs. Inheritors sharing a **sealed** terminal
-   are **polymorphic terminals**: the sealed terminal is strictly empty, so their contributions to the
-   shared trailing "undefined" stage must coincide (`TFG0006`). Richer terminal-specific chains are out
-   of scope.
+   re-declare any stage markup (`TFG0004`–`TFG0006` catch violations). The chain itself is shared; only
+   the terminal call differs — and each terminal method is named after its own `[ConstructFor]` method.
+   Richer terminal-specific chains are out of scope.
 
 4. **The builder instance is always carried, even for static `Build`.** For a static `[ConstructFor]` method the
    carried instance is unused scaffolding (the call is `Builder<...>.Build<...>`); only an **instance**

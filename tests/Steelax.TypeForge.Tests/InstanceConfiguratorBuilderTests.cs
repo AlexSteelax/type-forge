@@ -11,7 +11,7 @@ public class InstanceConfiguratorBuilderTests
 
         var result = new InstanceConfiguratorBuilder<ConfigurableEntity>(entity)
             .Name("Worker")
-            .Priority(10);
+            .Configure(10);
 
         Assert.Same(entity, result);
         Assert.Equal("Worker", result.Name);

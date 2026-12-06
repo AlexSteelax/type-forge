@@ -12,8 +12,8 @@ namespace Steelax.TypeForge.Generator.Tests
         [ConstructFor]
         [StepWith(0, nameof(StepNames.First))]
         [StepWith(1, nameof(StepNames.Second))]
-        [DoneWith(nameof(StepNames.End))]
-        static Fuse<(TValue, TKey, TWarm)> Build<TValue, TKey, TWarm>(
+    
+        static Fuse<(TValue, TKey, TWarm)> End<TValue, TKey, TWarm>(
             Fuse<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options,

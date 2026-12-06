@@ -5,10 +5,9 @@ namespace Steelax.TypeForge.Tests;
 public sealed record Pet(string Nickname, string Breed, int Temperament, bool IsTailDocked);
 
 /// <summary>
-///     A pet is assembled from the same parts and finalized either as a cat or as a dog. The chain is
-///     sealed, so the polymorphic terminals <c>AsCat()</c> / <c>AsDog()</c> are strictly empty; the dog
-///     path supplies its own argument (a docked tail) on the shared trailing "undefined" stage — only
-///     dogs have their tails docked.
+///     A pet is assembled from the same parts and finalized either as a cat or as a dog. Each path
+///     names its own terminal method after itself: <c>AsCat(nickname)</c> (no docked tail) and
+///     <c>AsDog(nickname, isTailDocked)</c> — only dogs have their tails docked.
 /// </summary>
 [TypeForgeBuilder]
 public partial struct PetBuilder
@@ -20,11 +19,9 @@ public partial struct PetBuilder
     }
 
     [ConstructFor]
-    [SealWith("AsCat")]
-    [DoneWith("GiveTail")]
     [StepWith(0, nameof(StepNames.PickName))]
     [StepWith(1, nameof(StepNames.PickTemper))]
-    static Pet Build(
+    static Pet AsCat(
         string nickname,
         [StepFor(0)] string breed,
         [StepFor(1)] int temperament)
@@ -33,8 +30,7 @@ public partial struct PetBuilder
     }
 
     [ConstructFor(inherit = true)]
-    [SealWith("AsDog")]
-    static Pet Build(
+    static Pet AsDog(
         string nickname,
         string breed,
         int temperament,

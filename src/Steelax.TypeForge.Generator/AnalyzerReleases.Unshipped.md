@@ -10,4 +10,4 @@ TFG0002 | Steelax.TypeForge.Generator | Error | Missing primary [ConstructFor] m
 TFG0003 | Steelax.TypeForge.Generator | Error | Multiple primary [ConstructFor] methods
 TFG0004 | Steelax.TypeForge.Generator | Error | Stage markup on an inherited [ConstructFor] method
 TFG0005 | Steelax.TypeForge.Generator | Error | Inherited [ConstructFor] method misses a chain member
-TFG0006 | Steelax.TypeForge.Generator | Error | Mismatched trailing-stage arguments on a sealed terminal
+TFG0006 | Steelax.TypeForge.Generator | Error | Chain member type mismatch on an inherited method

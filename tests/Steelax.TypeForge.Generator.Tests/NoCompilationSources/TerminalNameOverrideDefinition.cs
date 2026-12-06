@@ -3,8 +3,8 @@ using Steelax.TypeForge.Generator.Tests.Common;
 
 namespace Steelax.TypeForge.Generator.Tests
 {
-    // Renaming the trailing terminal stage with [DoneWith] on an inheritor: the primary has no
-    // [SealWith], so the inheritor may rename its own terminal method (the chain is not extended).
+    // An inherited method ends under its own terminal method name:
+    // terminal method (the chain is not extended).
     [TypeForgeBuilder]
     public partial struct TerminalNameOverrideBuilder
     {
@@ -21,8 +21,8 @@ namespace Steelax.TypeForge.Generator.Tests
         }
 
         [ConstructFor(inherit = true)]
-        [DoneWith("WarmAccumulate")]
-        static Fuse<(TKey, TValue, TWarm)> Build<TKey, TValue, TWarm>(
+    
+        static Fuse<(TKey, TValue, TWarm)> WarmAccumulate<TKey, TValue, TWarm>(
             Fuse<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             IFactory<TKey, TValue> pairFactory,

@@ -18,7 +18,7 @@ public class LazyResourceBuilderTests
         var result = new LazyResourceBuilder()
             .PartitionBy<int, int>(static s => s)
             .Resource(factory)
-            .Left(new Fuse<int>(false));
+            .Build(new Fuse<int>(false));
 
         Assert.Equal(1, created);
         Assert.True(result.Created);

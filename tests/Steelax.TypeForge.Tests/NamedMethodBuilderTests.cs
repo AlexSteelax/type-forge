@@ -12,7 +12,7 @@ public class NamedMethodBuilderTests
     {
         var result = new NamedMethodBuilder()
             .PartitionBy<int, int>(static s => s)
-            .Accumulate(new Fuse<int>(false), new CustomOptions());
+            .Create(new Fuse<int>(false), new CustomOptions());
 
         Assert.True(result.Created);
     }
@@ -22,7 +22,7 @@ public class NamedMethodBuilderTests
     {
         var result = new NamedMethodBuilder()
             .PartitionBy<int, int>(static s => s)
-            .Accumulate<string>(new Fuse<int>(false), new CustomOptions(), new WarmFactory());
+            .Execute<string>(new Fuse<int>(false), new CustomOptions(), new WarmFactory());
 
         Assert.True(result.Created);
     }

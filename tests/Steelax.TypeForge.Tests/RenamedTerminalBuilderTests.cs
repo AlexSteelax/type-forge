@@ -14,13 +14,13 @@ public class RenamedTerminalBuilderTests
         var result = new RenamedTerminalBuilder()
             .PartitionBy<int, int>(static s => s)
             .Accumulate(new PairFactory())
-            .LeftOptions(new Fuse<int>(false), new CustomOptions());
+            .Build(new Fuse<int>(false), new CustomOptions());
 
         Assert.True(result.Created);
     }
 
     [Fact]
-    public void InheritedTerminal_UsableUnderDoneWithName()
+    public void InheritedTerminal_UsableUnderMethodName()
     {
         var result = new RenamedTerminalBuilder()
             .PartitionBy<int, int>(static s => s)

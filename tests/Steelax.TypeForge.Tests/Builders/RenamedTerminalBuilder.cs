@@ -4,9 +4,8 @@ using Steelax.TypeForge.Tests.Common;
 namespace Steelax.TypeForge.Tests;
 
 /// <summary>
-///     The trailing "undefined" terminal stage is renamed per-method with <c>[DoneWith]</c> on the
-///     inherited path: the primary keeps the derived <c>LeftOptions</c>, the inheritor's terminal is
-///     <c>AccumulateWarm</c>. No extension happens — both terminals live on the same last stage.
+///     The inherited path ends under its own method name (<c>AccumulateWarm</c>), the primary under the
+///     derived <c>Build</c> name. No extension happens — both terminals live on the same last stage.
 /// </summary>
 [TypeForgeBuilder]
 public partial struct RenamedTerminalBuilder
@@ -30,8 +29,8 @@ public partial struct RenamedTerminalBuilder
     }
 
     [ConstructFor(inherit = true)]
-    [DoneWith("AccumulateWarm")]
-    static Fuse<(TKey, TValue, TWarm)> Build<TKey, TValue, TWarm>(
+
+    static Fuse<(TKey, TValue, TWarm)> AccumulateWarm<TKey, TValue, TWarm>(
         Fuse<TValue> left,
         MapSelector<TValue, TKey> keySelector,
         IFactory<TKey, TValue> pairFactory,

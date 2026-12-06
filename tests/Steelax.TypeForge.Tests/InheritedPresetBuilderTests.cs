@@ -24,7 +24,7 @@ public class InheritedPresetBuilderTests
     {
         var result = new InheritedPresetBuilder()
             .PartitionBy<int, int>(static s => s)
-            .Accumulate<ExplicitWarm>(new Fuse<int>(false), new CustomOptions(), new WarmFactoryExplicit());
+            .Build<ExplicitWarm>(new Fuse<int>(false), new CustomOptions(), new WarmFactoryExplicit());
 
         Assert.True(result.Created);
     }
@@ -34,7 +34,7 @@ public class InheritedPresetBuilderTests
     {
         var result = new InheritedPresetBuilder()
             .PartitionBy<int, int>(static s => s)
-            .Accumulate(new Fuse<int>(false), new CustomOptions(), new WarmFactory());
+            .Build(new Fuse<int>(false), new CustomOptions(), new WarmFactory());
 
         Assert.True(result.Created);
     }

@@ -3,7 +3,7 @@ using Steelax.TypeForge.Generator.Tests.Common;
 
 namespace Steelax.TypeForge.Generator.Tests
 {
-    // [StepWith] is forbidden on inherited methods entirely (naming is done via [SealWith]/[DoneWith]).
+    // [StepWith] is forbidden on inherited methods entirely.
     // The generator must emit TFG0004 (error).
     [TypeForgeBuilder]
     public partial struct InvalidTerminalNameOverrideBuilder

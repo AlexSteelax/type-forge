@@ -16,13 +16,13 @@ public class PipelineBuilderTests
             .PartitionBy<int, int>(static s => s)
             .Transform(new WarmFactory())
             .Drain(new DrainFactory())
-            .LeftOptions(new Fuse<int>(false), new CustomOptions());
+            .Build(new Fuse<int>(false), new CustomOptions());
 
         Assert.True(result.Created);
     }
 
     [Fact]
-    public void InheritedTerminal_UsableUnderDoneWithName()
+    public void InheritedTerminal_UsableUnderMethodName()
     {
         var result = new PipelineBuilder()
             .PartitionBy<int, int>(static s => s)

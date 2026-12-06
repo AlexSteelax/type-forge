@@ -11,7 +11,7 @@ namespace Steelax.TypeForge.Generator.Tests
     {
         [ConstructFor]
         [StepWith(0, "PartitionBy")]
-        [DoneWith("Accumulate")]
+    
         static Fuse<(TKey, TValue)> Create<TValue, TKey>(
             Fuse<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,

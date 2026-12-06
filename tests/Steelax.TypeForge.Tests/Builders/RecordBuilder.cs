@@ -14,8 +14,8 @@ public partial record RecordBuilder(string context)
 
     [ConstructFor]
     [StepWith(0, nameof(StepNames.PartitionBy))]
-    [DoneWith(nameof(StepNames.Accumulate))]
-    Fuse<(TValue, TKey)> Build<TValue, TKey>(
+
+    Fuse<(TValue, TKey)> Accumulate<TValue, TKey>(
         Fuse<TValue> left,
         [StepFor(0)] MapSelector<TValue, TKey> keySelector,
         CustomOptions options)

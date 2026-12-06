@@ -18,8 +18,8 @@ public partial struct InheritedPresetBuilder
 
     [ConstructFor]
     [StepWith(0, nameof(StepNames.PartitionBy))]
-    [DoneWith(nameof(StepNames.Accumulate))]
-    static Fuse<(TKey, TValue)> Build<TValue, TKey>(
+
+    static Fuse<(TKey, TValue)> Accumulate<TValue, TKey>(
         Fuse<TValue> left,
         [StepFor(0)] MapSelector<TValue, TKey> keySelector,
         CustomOptions options)

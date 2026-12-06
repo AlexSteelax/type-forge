@@ -15,7 +15,7 @@ public class TwoStageMultiBuilderTests
         var result = new TwoStageMultiBuilder()
             .PartitionBy<int, int>(static s => s)
             .Accumulate(new GroupFactory())
-            .LeftOptions(new Fuse<int>(false), new CustomOptions());
+            .Build(new Fuse<int>(false), new CustomOptions());
 
         Assert.True(result.Created);
     }
@@ -26,7 +26,7 @@ public class TwoStageMultiBuilderTests
         var result = new TwoStageMultiBuilder()
             .PartitionBy<int, int>(static s => s)
             .Accumulate(new GroupFactory())
-            .LeftOptions(new Fuse<int>(false), new CustomOptions(), new PairFactory());
+            .Build(new Fuse<int>(false), new CustomOptions(), new PairFactory());
 
         Assert.True(result.Created);
     }
@@ -37,7 +37,7 @@ public class TwoStageMultiBuilderTests
         var result = new TwoStageMultiBuilder()
             .PartitionBy<int, int>(static s => s)
             .Accumulate(new GroupFactory())
-            .LeftOptions<string>(new Fuse<int>(false), new CustomOptions(), new WarmModule());
+            .Build<string>(new Fuse<int>(false), new CustomOptions(), new WarmModule());
 
         Assert.True(result.Created);
     }

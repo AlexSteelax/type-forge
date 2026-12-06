@@ -383,20 +383,7 @@ internal static class TypeForgeEmitter
 
         if (nextIndex < ctx.Stages.Length && !ctx.Stages[nextIndex].IsBuild)
         {
-            // When the chain is sealed, the trailing "undefined" stage is a regular step whose
-            // transition is emitted per path (each method contributes its own trailing arguments).
-            var isSealedTrailing = ctx.Stages[ctx.Stages.Length - 1].IsBuild &&
-                ctx.Stages[ctx.Stages.Length - 1].Parameters.Length == 0 &&
-                nextIndex == ctx.Stages.Length - 2;
-
-            if (isSealedTrailing)
-            {
-                EmitTrailingStageTransitions(sb, ctx, ctx.Stages[nextIndex], stageIndex, fieldRefs);
-            }
-            else
-            {
-                EmitTransitionMethods(sb, ctx, ctx.Stages[nextIndex], stageIndex, fieldRefs);
-            }
+            EmitTransitionMethods(sb, ctx, ctx.Stages[nextIndex], stageIndex, fieldRefs);
         }
         else
         {
@@ -406,101 +393,6 @@ internal static class TypeForgeEmitter
 
         sb.AppendLine("    }");
         sb.AppendLine();
-    }
-
-    /// <summary>The trailing "undefined" stage in a sealed chain is entered per path: each method
-    /// supplies its own trailing arguments as an overload of the same stage method, and the target
-    /// constructor fills the remaining union fields with defaults.</summary>
-    private static void EmitTrailingStageTransitions(StringBuilder sb, TypeForgeEmitContext ctx, StageModel nextStage, int stageIndex, string[] fieldRefs)
-    {
-        var targetName = ctx.StageTypeName(stageIndex + 1);
-        var targetTypeArgs = ctx.AccumulatedTypeParameters(stageIndex + 1);
-        var trailingIntroduced = nextStage.IntroducedTypeParameters;
-        var unionFields = ctx.AccumulatedFields(stageIndex + 1);
-        var emitted = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var build in ctx.Model.BuildMethods)
-        {
-            // The transition constructs the shared trailing-stage type, so every generic that stage
-            // introduces is declared; a path that does not use it supplies it explicitly.
-            var methodTypeParams = trailingIntroduced
-                .Select(static tp => tp.Name)
-                .ToImmutableArray();
-
-            var whereClauses = trailingIntroduced
-                .Select(static tp => TypeForgeEmitter.BuildWhereClause(tp))
-                .Where(static w => w is not null)
-                .Select(static w => w!)
-                .ToImmutableArray();
-
-            // Inheritors that share the same trailing arguments (the polymorphic-terminal case)
-            // produce one overload; only the terminal name differs.
-            var signature = targetName
-                + "<" + string.Join(",", targetTypeArgs) + ">("
-                + string.Join(",", build.TrailingArguments.Select(static p => TypeRenderer.Render(p.Type)))
-                + ")";
-
-            if (!emitted.Add(signature))
-            {
-                continue;
-            }
-
-            var trailingNames = new HashSet<string>(build.TrailingArguments.Select(static p => p.Name), StringComparer.Ordinal);
-
-            var ctorArgs = new List<string>(fieldRefs);
-            foreach (var f in unionFields.Skip(fieldRefs.Length))
-            {
-                ctorArgs.Add(trailingNames.Contains(f.Name) ? f.Name : "default!");
-            }
-
-            sb.Append("        public ").Append(targetName);
-            AppendTypeArgList(sb, targetTypeArgs);
-            sb.Append(' ').Append(nextStage.Name);
-            AppendTypeParamList(sb, methodTypeParams);
-            sb.Append('(');
-            EmitParameterList(sb, build.TrailingArguments);
-            sb.AppendLine(")");
-
-            foreach (var where in whereClauses)
-            {
-                sb.AppendLine();
-                sb.Append("            ").Append(where);
-            }
-
-            sb.Append("        => new ").Append(targetName);
-            AppendTypeArgList(sb, targetTypeArgs);
-            sb.Append('(').Append(string.Join(", ", ctorArgs)).AppendLine(");");
-            sb.AppendLine();
-        }
-    }
-
-    private static void CollectTypeParameterNames(ITypeSymbol type, List<string> into)
-    {
-        switch (type)
-        {
-            case ITypeParameterSymbol tp:
-                if (!into.Contains(tp.Name))
-                {
-                    into.Add(tp.Name);
-                }
-
-                break;
-
-            case IArrayTypeSymbol array:
-                CollectTypeParameterNames(array.ElementType, into);
-                break;
-
-            case INamedTypeSymbol named:
-                foreach (var arg in named.TypeArguments)
-                {
-                    CollectTypeParameterNames(arg, into);
-                }
-
-                break;
-
-            default:
-                break;
-        }
     }
 
     private static void EmitTransitionMethods(StringBuilder sb, TypeForgeEmitContext ctx, StageModel nextStage, int stageIndex, string[] fieldRefs)

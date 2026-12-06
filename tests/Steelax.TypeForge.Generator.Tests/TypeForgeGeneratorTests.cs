@@ -15,7 +15,7 @@ public class TypeForgeGeneratorTests
         Assert.True(all.Contains("StageArgs<TValue, TKey> PartitionBy<TValue, TKey>("), all);
         Assert.True(all.Contains("Stage1Args<TValue, TKey, THasher> WithHasher<THasher>("), all);
         Assert.True(all.Contains("Build<TKey, TValue, TGroup, TWarm, THasher>"), all);
-        Assert.True(all.Contains("LeftOptions("), all);
+        Assert.True(all.Contains("Build(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left"), all);
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class TypeForgeGeneratorTests
         Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
 
         Assert.False(all.Contains("Ghost("), all);
-        Assert.True(all.Contains("LeftOptions(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left"), all);
+        Assert.True(all.Contains("Build(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left"), all);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class TypeForgeGeneratorTests
 
         var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
         Assert.True(all.Contains("Build<TKey, TValue, TGroup, TWarm, THasher>"), all);
-        Assert.True(all.Contains("Build<TKey, TValue, TGroup, TWarm, THasher>"), all);
+        Assert.True(all.Contains("BuildWarm<TKey, TValue, TGroup, TWarm, THasher>"), all);
     }
 
     [Fact]
@@ -112,12 +112,12 @@ public class TypeForgeGeneratorTests
         var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
 
         // Free flavour: the terminal generic is declared explicitly and its constraint is carried.
-        Assert.Contains("Accumulate<TWarm>(", all);
+        Assert.Contains("Build<TWarm>(", all);
         Assert.Contains("Build<TValue, TKey, TWarm>", all);
         Assert.Contains("where TWarm : struct", all);
 
         // Preset flavour: the terminal generic is closed by the constraint interface.
-        Assert.Contains("Accumulate(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options, global::Steelax.TypeForge.Generator.Tests.Common.IFactory<TKey, TValue, global::Steelax.TypeForge.Generator.Tests.Common.RestrictedStruct<TKey>>", all);
+        Assert.Contains("Build(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options, global::Steelax.TypeForge.Generator.Tests.Common.IFactory<TKey, TValue, global::Steelax.TypeForge.Generator.Tests.Common.RestrictedStruct<TKey>>", all);
         Assert.Contains("Build<TValue, TKey, global::Steelax.TypeForge.Generator.Tests.Common.RestrictedStruct<TKey>>", all);
     }
 
@@ -134,16 +134,16 @@ public class TypeForgeGeneratorTests
 
         // Primary: the terminal is the End() pattern — its own arguments are the non-StepFor ones.
         Assert.Contains("End<TValue>(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options)", all);
-        Assert.Contains("Build<TValue, TKey, THasher>", all);
+        Assert.Contains("End<TValue, TKey, THasher>", all);
 
         // Inheritor: the new argument and generic land on the same stage.
         Assert.Contains("End<TValue, TWarm>(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options, global::Steelax.TypeForge.Generator.Tests.Common.IFactory<TKey, TValue, TWarm>", all);
         Assert.Contains("where TWarm : struct", all);
-        Assert.Contains("Build<TValue, TKey, THasher, TWarm>", all);
+        Assert.Contains("End<TValue, TKey, THasher, TWarm>", all);
 
         // Inheritor preset flavour: TWarm is closed by its constraint interface.
         Assert.Contains("End<TValue>(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options, global::Steelax.TypeForge.Generator.Tests.Common.IFactory<TKey, TValue, global::Steelax.TypeForge.Generator.Tests.Common.SecondRestrictedStruct<TKey>>", all);
-        Assert.Contains("Build<TValue, TKey, THasher, global::Steelax.TypeForge.Generator.Tests.Common.SecondRestrictedStruct<TKey>>", all);
+        Assert.Contains("End<TValue, TKey, THasher, global::Steelax.TypeForge.Generator.Tests.Common.SecondRestrictedStruct<TKey>>", all);
     }
 
     [Fact]
@@ -163,9 +163,9 @@ public class TypeForgeGeneratorTests
     }
 
     [Fact]
-    public void InheritedConstructFor_DoneWith_RenamesOwnTerminal()
+    public void InheritedConstructFor_TerminalNamedAfterMethod()
     {
-        // [DoneWith] on an inheritor (the primary has no [SealWith]) renames its own terminal method.
+        // The terminal method is named after the [ConstructFor] method itself.
         var run = RunGenerator(CommonSource, GetNoCompilationSource("TerminalNameOverrideDefinition"));
 
         Assert.False(run.Diagnostics.Any(d => d.Id is "TFG0002" or "TFG0003" or "TFG0004" or "TFG0005"), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
@@ -173,7 +173,7 @@ public class TypeForgeGeneratorTests
         var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
 
         Assert.Contains("WarmAccumulate<TWarm>(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left", all);
-        Assert.Contains("LeftOptions(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options)", all);
+        Assert.Contains("Build(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options)", all);
     }
 
     [Fact]
@@ -188,49 +188,14 @@ public class TypeForgeGeneratorTests
     }
 
     [Fact]
-    public void InheritedConstructFor_SealWith_ExtendsChain()
+    public void InheritedConstructFor_ChainMemberTypeMismatch_ReportsError()
     {
-        // The chain is sealed: each path enters the shared trailing "undefined" stage (LeftOptions)
-        // with its own arguments, then exits through its own strictly-empty terminal.
-        var run = RunGenerator(CommonSource, GetNoCompilationSource("HigherTerminalNameDefinition"));
-
-        Assert.False(run.Diagnostics.Any(d => d.Id is "TFG0002" or "TFG0003" or "TFG0004" or "TFG0005" or "TFG0006"), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
-
-        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
-
-        Assert.Contains("Accumulate(global::Steelax.TypeForge.Generator.Tests.Common.IFactory<TKey, TValue> pairFactory)", all);
-
-        // The trailing "undefined" stage is entered per path with the same shared name.
-        Assert.Contains("LeftOptions<TWarm>(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options)", all);
-        Assert.Contains("LeftOptions<TWarm>(global::Steelax.TypeForge.Generator.Tests.Common.Fuse<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.IFactory<TKey, TValue, TWarm> warmFactory, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options)", all);
-
-        // The sealed terminals are strictly empty.
-        Assert.Contains("Sealed()", all);
-        Assert.Contains("AsDog()", all);
-        Assert.Contains("AsCat()", all);
-    }
-
-    [Fact]
-    public void InheritedConstructFor_MismatchedTerminalsOnExtendedStage_ReportsError()
-    {
-        // Inheritors sharing an extended terminal stage are polymorphic terminals: their terminal
-        // arguments and generics must coincide, otherwise TFG0006 (error) is emitted.
-        var run = RunGenerator(CommonSource, GetNoCompilationSource("TerminalShapeMismatchDefinition"));
+        // Every [StepFor]-marked chain member must be declared exactly by name and type: a mismatched
+        // parameter type or generic constraint is TFG0006 (error).
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("ChainMemberMismatchDefinition"));
 
         var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0006").ToArray();
-        Assert.Single(diagnostics);
-        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
-    }
-
-    [Fact]
-    public void InheritedConstructFor_DoneWith_WhenPrimarySealed_ReportsError()
-    {
-        // When the primary seals the terminal with [SealWith], [DoneWith] on an inheritor is forbidden
-        // (TFG0004).
-        var run = RunGenerator(CommonSource, GetNoCompilationSource("InvalidHigherTerminalNameDefinition"));
-
-        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0004").ToArray();
-        Assert.Single(diagnostics);
-        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+        Assert.Equal(2, diagnostics.Length);
+        Assert.All(diagnostics, static d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
     }
 }

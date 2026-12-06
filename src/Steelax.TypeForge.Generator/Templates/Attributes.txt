@@ -54,26 +54,4 @@ namespace Steelax.TypeForge
         public uint Order { get; }
         public string Name { get; }
     }
-
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
-    internal sealed class SealWithAttribute : Attribute
-    {
-        public SealWithAttribute(string name)
-        {
-            Name = name;
-        }
-
-        public string Name { get; }
-    }
-
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
-    internal sealed class DoneWithAttribute : Attribute
-    {
-        public DoneWithAttribute(string name)
-        {
-            Name = name;
-        }
-
-        public string Name { get; }
-    }
 }

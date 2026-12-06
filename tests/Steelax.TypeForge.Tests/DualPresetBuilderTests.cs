@@ -17,7 +17,7 @@ public class DualPresetBuilderTests
         var result = new DualPresetBuilder()
             .Warm<int, ExplicitHasher>(new WarmFactoryExplicit())
             .Sink(new SinkFactoryExplicit())
-            .LeftOptions(new Fuse<int>(false), new CustomOptions());
+            .Build(new Fuse<int>(false), new CustomOptions());
 
         Assert.True(result.Created);
     }
@@ -28,7 +28,7 @@ public class DualPresetBuilderTests
         var result = new DualPresetBuilder()
             .Warm<int>(new WarmFactory())
             .Sink(new SinkFactory())
-            .LeftOptions(new Fuse<int>(false), new CustomOptions());
+            .Build(new Fuse<int>(false), new CustomOptions());
 
         Assert.True(result.Created);
     }

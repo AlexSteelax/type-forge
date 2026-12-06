@@ -26,8 +26,8 @@ public partial struct SkipChainBuilder
     [StepWith(1, nameof(StepNames.Level2))]
     [StepWith(2, nameof(StepNames.Level3))]
     [StepWith(3, nameof(StepNames.Finish))]
-    [DoneWith(nameof(StepNames.End))]
-    static Fuse<(TValue, TA, TB, TC)> Build<
+
+    static Fuse<(TValue, TA, TB, TC)> End<
         [StepFor(0)] TValue,
         [StepFor(0), TypePreset(typeof(RestrictedStruct<>))] TA,
         [StepFor(1), TypePreset(typeof(SecondRestrictedStruct<>))] TB,

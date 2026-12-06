@@ -59,8 +59,7 @@ internal sealed record BuildMethodModel(
     ImmutableArray<TypeParamModel> MethodTypeParameters,
     ImmutableArray<ParameterModel> BuildParameters,
     ImmutableArray<string> InvocationTypeArguments,
-    ImmutableArray<string> InvocationArguments,
-    ImmutableArray<ParameterModel> TrailingArguments);
+    ImmutableArray<string> InvocationArguments);
 
 internal sealed record ParameterModel(string Name, ITypeSymbol Type);
 

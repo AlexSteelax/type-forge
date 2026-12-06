@@ -12,8 +12,8 @@ namespace Steelax.TypeForge.Generator.Tests
     {
         [ConstructFor]
         [StepWith(0, "Warm")]
-        [DoneWith("End")]
-        static Fuse<(TKey, TValue, THasher)> Build<TValue, TKey, [StepFor(0), TypePreset(typeof(RestrictedStruct<>))] THasher>(
+    
+        static Fuse<(TKey, TValue, THasher)> End<TValue, TKey, [StepFor(0), TypePreset(typeof(RestrictedStruct<>))] THasher>(
             Fuse<TValue> left,
             CustomOptions options,
             [StepFor(0)] IFactory<TKey, THasher> warmFactory)
@@ -23,7 +23,7 @@ namespace Steelax.TypeForge.Generator.Tests
         }
 
         [ConstructFor(inherit = true)]
-        static Fuse<(TKey, TValue, THasher, TWarm)> Build<TValue, TKey, THasher, [TypePreset(typeof(SecondRestrictedStruct<>))] TWarm>(
+        static Fuse<(TKey, TValue, THasher, TWarm)> End<TValue, TKey, THasher, [TypePreset(typeof(SecondRestrictedStruct<>))] TWarm>(
             Fuse<TValue> left,
             CustomOptions options,
             IFactory<TKey, THasher> warmFactory,

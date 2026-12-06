@@ -9,7 +9,7 @@ public class ValidationBuilderTests
     {
         var result = new ValidationBuilder()
             .Email("worker@example.com")
-            .Age(30);
+            .Build(30);
 
         Assert.Equal("worker@example.com", result.Email);
         Assert.Equal(30, result.Age);
@@ -19,13 +19,13 @@ public class ValidationBuilderTests
     public void InvalidEmail_FailsAtTheTerminal()
     {
         Assert.Throws<ArgumentException>(() =>
-            new ValidationBuilder().Email("").Age(30));
+            new ValidationBuilder().Email("").Build(30));
     }
 
     [Fact]
     public void InvalidAge_FailsAtTheTerminal()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new ValidationBuilder().Email("worker@example.com").Age(-1));
+            new ValidationBuilder().Email("worker@example.com").Build(-1));
     }
 }

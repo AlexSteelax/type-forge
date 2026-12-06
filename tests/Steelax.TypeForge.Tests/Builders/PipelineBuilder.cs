@@ -27,10 +27,10 @@ public partial struct PipelineBuilder
     }
 
     // A second terminal path on the same three-stage chain: it declares every chain member and ends
-    // at its own [DoneWith]-named terminal method.
+    // under its own method name (Drained).
     [ConstructFor(inherit = true)]
-    [DoneWith("Drained")]
-    static Fuse<(TKey, TValue, TWarm)> Build<TKey, TValue, TGroup, TWarm>(
+
+    static Fuse<(TKey, TValue, TWarm)> Drained<TKey, TValue, TGroup, TWarm>(
         Fuse<TValue> left,
         MapSelector<TValue, TKey> keySelector,
         CustomOptions options,

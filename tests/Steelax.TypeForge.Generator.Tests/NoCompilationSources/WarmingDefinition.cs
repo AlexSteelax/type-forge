@@ -27,7 +27,7 @@ namespace Steelax.TypeForge.Generator.Tests
 
         // A second terminal path that reuses the same stage chain.
         [ConstructFor(inherit = true)]
-        static Fuse<(TKey, TValue, TWarm)> Build<TKey, TValue, TGroup, TWarm, THasher>(
+        static Fuse<(TKey, TValue, TWarm)> BuildWarm<TKey, TValue, TGroup, TWarm, THasher>(
             Fuse<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             CustomOptions options,

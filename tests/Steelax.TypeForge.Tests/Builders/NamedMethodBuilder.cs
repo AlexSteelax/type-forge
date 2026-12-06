@@ -18,7 +18,7 @@ public partial struct NamedMethodBuilder
 
     [ConstructFor]
     [StepWith(0, nameof(StepNames.PartitionBy))]
-    [DoneWith(nameof(StepNames.Accumulate))]
+
     static Fuse<(TKey, TValue)> Create<TValue, TKey>(
         Fuse<TValue> left,
         [StepFor(0)] MapSelector<TValue, TKey> keySelector,
