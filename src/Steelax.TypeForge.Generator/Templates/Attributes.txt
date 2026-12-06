@@ -4,11 +4,16 @@ using System;
 
 namespace Steelax.TypeForge
 {
+    /// <summary>Marks the (partial) type that will receive the generated type-safe builder chain.</summary>
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
     internal sealed class TypeForgeBuilderAttribute : Attribute
     {
     }
 
+    /// <summary>Marks a build method as a terminal path of the builder chain. The method's name becomes
+    /// the generated terminal method's name, and its signature carries the stage information.</summary>
+    /// <param name="inherit">When <c>true</c>, the method reuses the primary chain as an alternative
+    /// terminal path and may not re-declare any stage markup.</param>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     internal sealed class ConstructForAttribute : Attribute
     {
@@ -17,9 +22,15 @@ namespace Steelax.TypeForge
             inherit = inheritValue;
         }
 
+        /// <summary>Whether this method is an alternative terminal path (<c>true</c>) or the primary
+        /// definition of the chain (<c>false</c>, the default).</summary>
         public bool inherit { get; set; }
     }
 
+    /// <summary>Assigns a parameter or generic parameter to an explicit stage <c>Stage{order}Args</c>.
+    /// Parameters without <c>[StepFor]</c> form the trailing "undefined" terminal stage.</summary>
+    /// <param name="order">The explicit stage order; <c>0</c> is a legitimate explicit stage, emitted as
+    /// <c>StageArgs</c>.</param>
     [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.GenericParameter, AllowMultiple = false)]
     internal sealed class StepForAttribute : Attribute
     {
@@ -28,9 +39,14 @@ namespace Steelax.TypeForge
             Order = order;
         }
 
+        /// <summary>The explicit stage order.</summary>
         public uint Order { get; }
     }
 
+    /// <summary>Splits the owning transition into two flavours: a free generic one and one substituting
+    /// the preset type.</summary>
+    /// <param name="type">An open generic type, closed by the owning generic parameter's constraint
+    /// interface.</param>
     [AttributeUsage(AttributeTargets.GenericParameter, AllowMultiple = false)]
     internal sealed class TypePresetAttribute : Attribute
     {
@@ -39,9 +55,14 @@ namespace Steelax.TypeForge
             Type = type;
         }
 
+        /// <summary>The open preset type.</summary>
         public Type Type { get; }
     }
 
+    /// <summary>Overrides the derived stage method name for stage <c>order</c>. Every <c>[StepWith]</c>
+    /// must match a <c>[StepFor(order)]</c>, and it is forbidden on inherited methods.</summary>
+    /// <param name="order">The explicit stage order.</param>
+    /// <param name="name">The stage method name.</param>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
     internal sealed class StepWithAttribute : Attribute
     {
@@ -51,7 +72,10 @@ namespace Steelax.TypeForge
             Name = name;
         }
 
+        /// <summary>The explicit stage order.</summary>
         public uint Order { get; }
+
+        /// <summary>The stage method name.</summary>
         public string Name { get; }
     }
 }
