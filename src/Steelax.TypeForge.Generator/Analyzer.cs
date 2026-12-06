@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Steelax.TypeForge.Generator;
 
@@ -179,7 +180,7 @@ internal static class TypeForgeAnalyzer
                 singleStageName,
                 true,
                 introduced.ToImmutableArray(),
-                primary.Parameters.Select(static p => new ParameterModel(p.Name, p.Type)).ToImmutableArray()));
+                primary.Parameters.Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p))).ToImmutableArray()));
         }
         else
         {
@@ -240,7 +241,7 @@ internal static class TypeForgeAnalyzer
                 }
 
                 var orderParameters = stageParameters
-                    .Select(static p => new ParameterModel(p.Name, p.Type))
+                    .Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p)))
                     .ToImmutableArray();
 
                 stages.Add(new StageModel(
@@ -256,7 +257,7 @@ internal static class TypeForgeAnalyzer
             if (nonStepForOrder is uint trailingOrder)
             {
                 var trailingParameters = nonStepForParameters
-                    .Select(static p => new ParameterModel(p.Name, p.Type))
+                    .Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p)))
                     .ToList();
 
                 var mentioned = new List<string>();
@@ -544,7 +545,7 @@ internal static class TypeForgeAnalyzer
 
         var buildParameters = method.Parameters
             .Where(p => !fieldNames.Contains(p.Name))
-            .Select(static p => new ParameterModel(p.Name, p.Type))
+            .Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p)))
             .ToImmutableArray();
 
         var invocationArguments = method.Parameters
@@ -690,6 +691,22 @@ internal static class TypeForgeAnalyzer
 
     private static AttributeData? GetAttr(ISymbol symbol, string name) =>
         symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.Name == name);
+
+    /// <summary>Returns the default value literal text of a parameter, or <c>null</c> when the parameter
+    /// has no default. The user's expression is copied verbatim, so the compiler keeps the defaults
+    /// correctly placed (they must be trailing in the user's method anyway).</summary>
+    private static string? GetDefaultValue(IParameterSymbol p)
+    {
+        if (!p.HasExplicitDefaultValue)
+        {
+            return null;
+        }
+
+        return p.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax syntax &&
+            syntax.Default?.Value is { } value
+            ? value.ToString()
+            : null;
+    }
 
     internal static readonly DiagnosticDescriptor UndefinedStepWithDescriptor = new(
         "TFG0001",

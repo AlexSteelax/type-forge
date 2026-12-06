@@ -698,6 +698,11 @@ internal static class TypeForgeEmitter
             }
 
             sb.Append(TypeRenderer.Render(parameters[i].Type, substitutions)).Append(' ').Append(parameters[i].Name);
+
+            if (parameters[i].DefaultValue is not null)
+            {
+                sb.Append(" = ").Append(parameters[i].DefaultValue);
+            }
         }
     }
 
@@ -883,7 +888,19 @@ internal static class TypeRenderer
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
         miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
 
-    public static string Render(ITypeSymbol type, IReadOnlyDictionary<string, string>? substitutions = null) => type switch
+    public static string Render(ITypeSymbol type, IReadOnlyDictionary<string, string>? substitutions = null)
+    {
+        var result = RenderCore(type, substitutions);
+
+        // Preserve the "?" of a nullable reference type (e.g. string?) — the display format does not
+        // emit it, but `= null` defaults require it in the #nullable-enabled generated code. Value
+        // types (e.g. Nullable<int>) are never annotated here.
+        return type.NullableAnnotation == NullableAnnotation.Annotated && type.IsReferenceType
+            ? result + "?"
+            : result;
+    }
+
+    private static string RenderCore(ITypeSymbol type, IReadOnlyDictionary<string, string>? substitutions = null) => type switch
     {
         ITypeParameterSymbol tp when substitutions is not null && substitutions.TryGetValue(tp.Name, out var sub) => sub,
 
@@ -902,6 +919,12 @@ internal static class TypeRenderer
 
     private static string RenderGeneric(INamedTypeSymbol named, IReadOnlyDictionary<string, string>? substitutions)
     {
+        // A value-type nullable (Nullable<T>) is rendered with the "?" shorthand: int?, DateTime?.
+        if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+        {
+            return Render(named.TypeArguments[0], substitutions) + "?";
+        }
+
         var baseName = BaseName(named);
         return baseName + "<" + string.Join(", ", named.TypeArguments.Select(a => Render(a, substitutions))) + ">";
     }

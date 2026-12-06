@@ -61,7 +61,7 @@ internal sealed record BuildMethodModel(
     ImmutableArray<string> InvocationTypeArguments,
     ImmutableArray<string> InvocationArguments);
 
-internal sealed record ParameterModel(string Name, ITypeSymbol Type);
+internal sealed record ParameterModel(string Name, ITypeSymbol Type, string? DefaultValue = null);
 
 /// <summary>The outcome of analyzing one builder: the model (if any) plus reported diagnostics.</summary>
 internal sealed record TypeForgeResult(BuilderModel? Model, ImmutableArray<Diagnostic> Diagnostics);
