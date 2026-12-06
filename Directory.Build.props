@@ -13,8 +13,8 @@
     <PropertyGroup>
         <Authors>Steelax</Authors>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
-        <PackageProjectUrl>https://github.com/Steelax/pufflow</PackageProjectUrl>
-        <RepositoryUrl>https://github.com/Steelax/pufflow.git</RepositoryUrl>
+        <PackageProjectUrl>https://github.com/AlexSteelax/type-forge</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/AlexSteelax/type-forge.git</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReadmeFile>README.md</PackageReadmeFile>
