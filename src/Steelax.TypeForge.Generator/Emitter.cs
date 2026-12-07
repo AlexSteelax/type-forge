@@ -503,8 +503,9 @@ internal static class TypeForgeEmitter
     /// <summary>
     ///     A stage whose preset transition would accept neither values nor a generic (every introduced
     ///     type is a preset) is useless on its own: it only swaps in a default type. Instead of emitting
-    ///     an empty <c>WithHasher()</c>-style method, the generator jumps straight to the next useful
-    ///     stage, carrying the closed preset types forward.
+    ///     an empty <c>WithHasher()</c>-style method, the generator jumps straight to any later stage —
+    ///     the preset variant is a "matrix" of skips, one per subsequent stage up to and including the
+    ///     next useful one, carrying the closed preset types of the skipped stages forward.
     /// </summary>
     private static bool TryEmitPresetSkip(StringBuilder sb, TypeForgeEmitContext ctx, StageModel nextStage, int stageIndex, string[] fieldRefs, out bool skipped)
     {
@@ -519,7 +520,8 @@ internal static class TypeForgeEmitter
             return false;
         }
 
-        // Walk forward, folding in every useless preset stage until a useful non-build stage is found.
+        // Walk forward, folding in every useless preset stage, and emit a skip transition to every
+        // subsequent stage up to and including the first useful one.
         var closedPresets = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var tp in nextStage.IntroducedTypeParameters.Where(static tp => tp.PresetType is not null))
@@ -528,34 +530,39 @@ internal static class TypeForgeEmitter
         }
 
         var targetIndex = stageIndex + 2;
+
         while (targetIndex < ctx.Stages.Length && !ctx.Stages[targetIndex].IsBuild)
         {
-            var candidate = ctx.Stages[targetIndex];
+            var target = ctx.Stages[targetIndex];
+            var targetUseless = target.Parameters.Length == 0 &&
+                target.IntroducedTypeParameters.Length > 0 &&
+                target.IntroducedTypeParameters.All(static tp => tp.PresetType is not null);
 
-            if (candidate.Parameters.Length == 0 &&
-                candidate.IntroducedTypeParameters.Length > 0 &&
-                candidate.IntroducedTypeParameters.All(static tp => tp.PresetType is not null))
+            // A skip is possible only when nothing unresolved remains: close the presets of the
+            // stages on the way up to and including the landing stage.
+            foreach (var tp in target.IntroducedTypeParameters.Where(static tp => tp.PresetType is not null))
             {
-                foreach (var tp in candidate.IntroducedTypeParameters.Where(static tp => tp.PresetType is not null))
-                {
-                    closedPresets[tp.Name] = ClosePreset(tp.PresetType!, tp);
-                }
-
-                targetIndex++;
-                continue;
+                closedPresets[tp.Name] = ClosePreset(tp.PresetType!, tp);
             }
 
-            break;
+            EmitPresetSkipTransition(sb, ctx, target, targetIndex, closedPresets, fieldRefs);
+            skipped = true;
+
+            if (!targetUseless)
+            {
+                break;
+            }
+
+            targetIndex++;
         }
 
-        // If we ran past the last real stage into the build stage, keep the plain preset method
-        // (skipping is only meaningful when a real stage follows).
-        if (targetIndex >= ctx.Stages.Length || ctx.Stages[targetIndex].IsBuild)
-        {
-            return false;
-        }
+        return skipped;
+    }
 
-        var target = ctx.Stages[targetIndex];
+    /// <summary>Emits one skip transition to a later stage: the presets of every skipped stage and of
+    /// the landing stage are resolved, so only the landing stage's free generics stay selectable.</summary>
+    private static void EmitPresetSkipTransition(StringBuilder sb, TypeForgeEmitContext ctx, StageModel target, int targetIndex, IReadOnlyDictionary<string, string> closedPresets, string[] fieldRefs)
+    {
         var targetName = ctx.StageTypeName(targetIndex);
         var targetTypeArgs = ctx.AccumulatedTypeParameters(targetIndex);
 
@@ -578,9 +585,6 @@ internal static class TypeForgeEmitter
             .ToImmutableArray();
 
         EmitTransition(sb, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, target.Parameters, PresetArgs(fieldRefs, target.Parameters), closedPresets);
-
-        skipped = true;
-        return true;
     }
 
     /// <summary>
