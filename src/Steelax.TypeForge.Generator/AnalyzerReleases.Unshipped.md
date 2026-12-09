@@ -17,3 +17,6 @@ TFG0009 | Steelax.TypeForge.Generator | Error | Preset type target on a paramete
 TFG0010 | Steelax.TypeForge.Generator | Error | Single-step [ConstructFor] method needs the 'Internal' prefix
 TFG0011 | Steelax.TypeForge.Generator | Error | The 'Internal' prefix must be followed by a name
 TFG0012 | Steelax.TypeForge.Generator | Error | StepFor order needs a StepWith name
+TFG0013 | Steelax.TypeForge.Generator | Error | Factory builder requires static [ConstructFor] methods
+TFG0014 | Steelax.TypeForge.Generator | Error | Generic preset collides with stage arguments
+TFG0015 | Steelax.TypeForge.Generator | Error | Generic [StepFor] collides with stage arguments

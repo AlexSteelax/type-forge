@@ -10,6 +10,17 @@ namespace Steelax.TypeForge
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
     internal sealed class TypeForgeBuilderAttribute : Attribute
     {
+        /// <summary>Initializes the attribute.</summary>
+        /// <param name="isFactoryValue">When <c>true</c>, the builder is a pure static factory: every
+        /// <c>[ConstructFor]</c> must be <c>static</c> and the generated entry method is static too,
+        /// so no builder instance is created or carried through the chain.</param>
+        public TypeForgeBuilderAttribute(bool isFactoryValue = false)
+        {
+            IsFactory = isFactoryValue;
+        }
+
+        /// <summary>Whether the chain is a static factory that carries no builder instance.</summary>
+        public bool IsFactory { get; set; }
     }
 
     /// <summary>Marks a build method as a terminal path of the builder chain. The method's name becomes

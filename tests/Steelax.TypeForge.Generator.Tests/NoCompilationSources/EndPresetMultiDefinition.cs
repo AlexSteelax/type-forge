@@ -13,7 +13,7 @@ namespace Steelax.TypeForge.Generator.Tests
         [ConstructFor]
         [StepWith(0, "Warm")]
     
-        static Context<(TKey, TValue, THasher)> End<TValue, TKey, [StepFor(0), Preset(typeof(RestrictedStruct<>))] THasher>(
+        static Context<(TKey, TValue, THasher)> End<TValue, TKey, [Preset(typeof(RestrictedStruct<>))] THasher>(
             Context<TValue> left,
             CustomOptions options,
             [StepFor(0)] IFactory<TKey, THasher> warmFactory)

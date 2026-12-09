@@ -10,6 +10,7 @@ internal sealed record BuilderModel(
     INamedTypeSymbol BuilderSymbol,
     ImmutableArray<ITypeParameterSymbol> StructTypeParameters,
     BuilderTypeKind TypeKind,
+    bool IsFactory,
     ImmutableArray<StageModel> Stages,
     ImmutableArray<BuildMethodModel> BuildMethods)
 {

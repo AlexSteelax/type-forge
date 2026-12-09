@@ -31,6 +31,27 @@ internal static class TypeForgeAnalyzer
             return new TypeForgeResult(null, []);
         }
 
+        var isFactory = GetTypeForgeBuilderIsFactory(builder);
+
+        // A factory builder carries no builder instance through the chain, so its terminal methods must
+        // be static — an instance method would need the carried `_builder` that is not emitted.
+        if (isFactory)
+        {
+            foreach (var instanceMethod in constructMethods.Where(static m => !m.IsStatic))
+            {
+                diagnostics.Add(Diagnostic.Create(
+                    FactoryBuilderRequiresStaticConstructForDescriptor,
+                    instanceMethod.Locations.Length > 0 ? instanceMethod.Locations[0] : null,
+                    instanceMethod.Name,
+                    builder.Name));
+            }
+
+            if (diagnostics.Count > 0)
+            {
+                return new TypeForgeResult(null, diagnostics.ToImmutableArray());
+            }
+        }
+
         var primaries = constructMethods.Where(static m => !GetConstructForInherit(m)).ToArray();
         var inheritors = constructMethods.Where(GetConstructForInherit).ToArray();
 
@@ -237,6 +258,20 @@ internal static class TypeForgeAnalyzer
                     CollectTypeParameterNames(p.Type, mentioned);
                 }
 
+                // A generic that is already introduced by mention in this stage's arguments does not
+                // need its own [StepFor(order)] tag — marking it as well is a collision (TFG0015).
+                foreach (var tp in primary.TypeParameters)
+                {
+                    if (GetGenericStepForOrder(tp) == order && mentioned.Contains(tp.Name))
+                    {
+                        diagnostics.Add(Diagnostic.Create(
+                            GenericStepForWithArgumentsDescriptor,
+                            tp.Locations.Length > 0 ? tp.Locations[0] : null,
+                            tp.Name,
+                            order));
+                    }
+                }
+
                 foreach (var name in mentioned)
                 {
                     if (known.Contains(name))
@@ -255,6 +290,50 @@ internal static class TypeForgeAnalyzer
                 var orderParameters = stageParameters
                     .Select(p => new ParameterModel(p.Name, p.Type, GetDefaultValue(p), GetPresetParam(p, builder, diagnostics)))
                     .ToImmutableArray();
+
+                // A generic preset collides with a value preset on a parameter of the same stage: with
+                // a defaulting argument present the preset belongs on the argument, so marking the
+                // generic as well is double marking (TFG0014). A generic preset with only required
+                // (non-preset) arguments stays legitimate — that is the sole place for the default.
+                if (orderParameters.Any(static op => op.PresetValue is not null))
+                {
+                    foreach (var g in introduced.Where(static tp => tp.PresetType is not null))
+                    {
+                        diagnostics.Add(Diagnostic.Create(
+                            GenericPresetWithArgumentsDescriptor,
+                            g.Symbol.Locations.Length > 0 ? g.Symbol.Locations[0] : null,
+                            g.Name));
+                    }
+                }
+
+                // A value preset on a parameter closes the generics its type mentions from the preset
+                // member's type: [Preset(nameof(NoVideo))] OptionSet<TVideo> video closes TVideo to
+                // NoVideoOptions, so the generic itself does not need (and, per the rule above, must
+                // not carry) its own [Preset].
+                for (var i = 0; i < introduced.Count; i++)
+                {
+                    var g = introduced[i];
+                    if (g.PresetType is not null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var p in stageParameters)
+                    {
+                        var memberType = ResolvePresetMemberType(p, builder);
+                        if (memberType is null)
+                        {
+                            continue;
+                        }
+
+                        var closed = MatchTypeArgument(p.Type, memberType, g.Name);
+                        if (closed is not null)
+                        {
+                            introduced[i] = g with { PresetType = closed };
+                            break;
+                        }
+                    }
+                }
 
                 stages.Add(new StageModel(
                     order,
@@ -319,6 +398,7 @@ internal static class TypeForgeAnalyzer
             builder,
             builder.TypeParameters,
             ClassifyBuilderKind(builder),
+            isFactory,
             stages.ToImmutableArray(),
             buildMethods);
 
@@ -525,6 +605,33 @@ internal static class TypeForgeAnalyzer
         return false;
     }
 
+    /// <summary>Reads the <c>IsFactory</c> flag from <c>[TypeForgeBuilder]</c>: a static factory chain
+    /// emits a static entry method and carries no builder instance through the stage structs.</summary>
+    private static bool GetTypeForgeBuilderIsFactory(INamedTypeSymbol builder)
+    {
+        var attr = GetAttr(builder, "TypeForgeBuilderAttribute");
+
+        if (attr is null)
+        {
+            return false;
+        }
+
+        foreach (var pair in attr.NamedArguments)
+        {
+            if (pair.Key == "IsFactory" && pair.Value.Value is bool b)
+            {
+                return b;
+            }
+        }
+
+        if (attr.ConstructorArguments.Length > 0 && attr.ConstructorArguments[0].Value is bool first)
+        {
+            return first;
+        }
+
+        return false;
+    }
+
     private static BuildMethodModel? BuildBuildMethod(
         IMethodSymbol method,
         IReadOnlyList<StageModel> stages,
@@ -718,6 +825,66 @@ internal static class TypeForgeAnalyzer
             default:
                 return type;
         }
+    }
+
+    /// <summary>Resolves the type of the named member referenced by a parameter's <c>[Preset]</c>
+    /// (field type or parameterless-method return type), without emitting any diagnostics.</summary>
+    private static ITypeSymbol? ResolvePresetMemberType(IParameterSymbol p, INamedTypeSymbol builder)
+    {
+        var attr = GetAttr(p, PresetAttr);
+
+        if (attr is null || attr.ConstructorArguments.Length == 0 || attr.ConstructorArguments[0].Value is not string targetName)
+        {
+            return null;
+        }
+
+        var field = builder.GetMembers(targetName).OfType<IFieldSymbol>().FirstOrDefault();
+        if (field is not null)
+        {
+            return field.Type;
+        }
+
+        var method = builder.GetMembers(targetName).OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == 0);
+        if (method is not null)
+        {
+            return method.ReturnType;
+        }
+
+        return null;
+    }
+
+    /// <summary>When a parameter type mentions a stage generic, returns the corresponding type argument
+    /// of the preset member's type: <c>Box&lt;T&gt;</c> against a member of type <c>Box&lt;string&gt;</c>
+    /// closes <c>T</c> to <c>string</c>. A match that yields another bare type parameter (e.g. a generic
+    /// factory method's own parameter) is not a closure and returns <c>null</c>.</summary>
+    private static ITypeSymbol? MatchTypeArgument(ITypeSymbol paramType, ITypeSymbol memberType, string genericName)
+    {
+        if (paramType is ITypeParameterSymbol paramTp)
+        {
+            return paramTp.Name == genericName && memberType is not ITypeParameterSymbol ? memberType : null;
+        }
+
+        if (paramType is INamedTypeSymbol namedParam && memberType is INamedTypeSymbol namedMember &&
+            SymbolEqualityComparer.Default.Equals(namedParam.OriginalDefinition, namedMember.OriginalDefinition))
+        {
+            for (var i = 0; i < namedParam.TypeArguments.Length; i++)
+            {
+                var closed = MatchTypeArgument(namedParam.TypeArguments[i], namedMember.TypeArguments[i], genericName);
+                if (closed is not null)
+                {
+                    return closed;
+                }
+            }
+
+            return null;
+        }
+
+        if (paramType is IArrayTypeSymbol arrayParam && memberType is IArrayTypeSymbol arrayMember)
+        {
+            return MatchTypeArgument(arrayParam.ElementType, arrayMember.ElementType, genericName);
+        }
+
+        return null;
     }
 
     private static Dictionary<uint, string> CollectStepNames(IMethodSymbol method)
@@ -975,6 +1142,30 @@ internal static class TypeForgeAnalyzer
         "TFG0012",
         "StepFor order needs a StepWith name",
         "Every [StepFor] order must have a matching [StepWith(order, name)]: stage transition method names are never derived from generic or argument names. Add a [StepWith] for order {0}.",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor FactoryBuilderRequiresStaticConstructForDescriptor = new(
+        "TFG0013",
+        "Factory builder requires static [ConstructFor] methods",
+        "Type '{1}' is a factory builder ([TypeForgeBuilder(IsFactory = true)]): its [ConstructFor] method '{0}' must be static, because the factory chain carries no builder instance",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor GenericPresetWithArgumentsDescriptor = new(
+        "TFG0014",
+        "Generic preset collides with stage arguments",
+        "Generic parameter '{0}' carries [Preset] while its stage also declares arguments — with arguments present the preset belongs on the argument ([Preset(...)] on the parameter), not on the generic; double marking is a collision",
+        "Steelax.TypeForge.Generator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor GenericStepForWithArgumentsDescriptor = new(
+        "TFG0015",
+        "Generic [StepFor] collides with stage arguments",
+        "Generic parameter '{0}' is marked [StepFor({1})] but is already introduced by mention in this stage's arguments — the attribute belongs on the argument, not on the generic; double marking is a collision",
         "Steelax.TypeForge.Generator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

@@ -60,6 +60,57 @@ public class TypeForgeGeneratorTests
     }
 
     [Fact]
+    public void FactoryBuilderWithInstanceConstructFor_ReportsError()
+    {
+        // [TypeForgeBuilder(IsFactory = true)] generates a static entry and carries no builder
+        // instance; an instance [ConstructFor] would need the `_builder` field that is not emitted.
+        var run = RunGenerator(GetNoCompilationSource("FactoryInstanceDefinition"));
+
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0013").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+    }
+
+    [Fact]
+    public void GenericPresetWithStageArguments_ReportsError()
+    {
+        // With arguments present the preset belongs on the argument; marking the generic as well is
+        // a collision.
+        var run = RunGenerator(GetNoCompilationSource("PresetCollisionDefinition"));
+
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0014").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+    }
+
+    [Fact]
+    public void GenericStepForWithStageArguments_ReportsError()
+    {
+        // A generic introduced by mention in a stage argument must not carry its own [StepFor] tag.
+        var run = RunGenerator(GetNoCompilationSource("StepForCollisionDefinition"));
+
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0015").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+    }
+
+    [Fact]
+    public void StageConstructor_OmitsParameterDefaults()
+    {
+        // Defaults are copied onto the generated public entry and terminal methods so callers can omit
+        // arguments, but the internal stage struct constructor is called by generated code with explicit
+        // arguments — copying the default there would be meaningless noise.
+        var run = RunGenerator(GetNoCompilationSource("DefaultStageCtorDefinition"));
+        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
+
+        // The public entry keeps the defaults so callers can omit arguments; the internal stage
+        // struct constructor drops them (it is called by generated code with explicit arguments).
+        Assert.Contains("PickName(string breed = \"Mixed\", int temperament = 5)", all);
+        Assert.Contains(", string breed, int temperament)", all);
+        Assert.DoesNotContain(", string breed = ", all);
+    }
+
+    [Fact]
     public void OnlyInheritedConstructFor_ReportsMissingPrimary()
     {
         var run = RunGenerator(CommonSource, GetNoCompilationSource("NoPrimaryDefinition"));
