@@ -169,6 +169,11 @@ internal static partial class TypeForgeEmitter
             return null;
         }
 
+        return BuildWhereClause(symbol);
+    }
+
+    internal static string? BuildWhereClause(ITypeParameterSymbol symbol)
+    {
         var parts = new List<string>(4);
 
         if (symbol.HasValueTypeConstraint)
@@ -190,6 +195,6 @@ internal static partial class TypeForgeEmitter
             parts.Add(TypeRenderer.Render(constraint));
         }
 
-        return parts.Count == 0 ? null : $"where {tp.Name} : {string.Join(", ", parts)}";
+        return parts.Count == 0 ? null : $"where {symbol.Name} : {string.Join(", ", parts)}";
     }
 }

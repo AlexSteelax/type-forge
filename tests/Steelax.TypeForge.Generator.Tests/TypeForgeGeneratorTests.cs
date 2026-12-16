@@ -318,4 +318,40 @@ public class TypeForgeGeneratorTests
         Assert.Single(diagnostics);
         Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
     }
+
+    [Fact]
+    public void NestedBuilder_EmitsContainingChainAndHintNames()
+    {
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("NestedBuilderDefinition"));
+
+        Assert.False(run.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
+
+        // Hint names carry the namespace + containing path, with a -N arity suffix on every generic
+        // type in the path (containing types included), so same-named hosts of different arity do not
+        // collide.
+        var paths = string.Join("\n", run.GeneratedTrees.Select(static t => t.FilePath));
+        Assert.Contains("TypeForge.Steelax.TypeForge.Generator.Tests.SpoolerContainer.AsyncSpooler-2.g.cs", paths);
+        Assert.Contains("TypeForge.Steelax.TypeForge.Generator.Tests.GenericHost-1.SimpleBuilder.g.cs", paths);
+        Assert.Contains("TypeForge.Steelax.TypeForge.Generator.Tests.CollisionHost-1.ReusedBuilder.g.cs", paths);
+        Assert.Contains("TypeForge.Steelax.TypeForge.Generator.Tests.CollisionHost-2.ReusedBuilder.g.cs", paths);
+
+        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
+        var normalized = all.Replace("\r\n", "\n");
+
+        // The containing types are re-declared as partial with their modifiers and generic arity.
+        Assert.Contains("public static partial class SpoolerContainer", all);
+        Assert.Contains("public partial struct AsyncSpooler<TValue, TKey>", all);
+        Assert.Contains("public partial class GenericHost<TContext>", all);
+        Assert.Contains("where TContext : class", all);
+        Assert.Contains("public partial struct SimpleBuilder", all);
+
+        // Nesting is reflected by indentation: namespace body, each containing type and the builder
+        // add a level (4 spaces per level).
+        Assert.Contains("\n    public static partial class SpoolerContainer\n    {\n        public partial struct AsyncSpooler<TValue, TKey>\n        {", normalized);
+        Assert.Contains("\n    public partial class GenericHost<TContext>\n    where TContext : class\n    {\n        public partial struct SimpleBuilder\n        {", normalized);
+        Assert.Contains("\n            public StageArgs PartitionBy(global::Steelax.TypeForge.Generator.Tests.Common.MapSelector<TValue, TKey> selector)\n            {", normalized);
+
+        // The carried builder field resolves through the containing path.
+        Assert.Contains("global::Steelax.TypeForge.Generator.Tests.SpoolerContainer.AsyncSpooler<TValue, TKey> _builder;", all);
+    }
 }

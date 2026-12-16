@@ -24,10 +24,22 @@ internal static partial class TypeForgeEmitter
             writer.WriteLine("#nullable enable");
             writer.WriteLine();
 
+            var indent = 0;
+
             if (model.Namespace is not null)
             {
                 writer.WriteLine("namespace " + model.Namespace);
                 writer.WriteLine("{");
+                writer.Indent = ++indent;
+            }
+
+            // Re-declare the containing types (outermost first) as partial so the builder partial can
+            // be added inside them; their accessibility, modifiers and generic arity are preserved.
+            foreach (var containing in model.ContainingTypes)
+            {
+                EmitContainingTypeHeader(writer, containing);
+                writer.WriteLine("{");
+                writer.Indent = ++indent;
             }
 
             writer.Write("public " + TypeKeyword(model.TypeKind) + " " + model.StructName);
@@ -37,19 +49,12 @@ internal static partial class TypeForgeEmitter
 
             if (ctx.Stages.Length == 0)
             {
-                writer.WriteLine("}");
-                writer.WriteLine();
-
-                if (model.Namespace is not null)
-                {
-                    writer.WriteLine("}");
-                }
-
+                CloseNesting(writer, model, indent);
                 writer.WriteLine();
                 return sw.ToString();
             }
 
-            writer.Indent = 1;
+            writer.Indent = ctx.IndentOffset + 1;
 
             if (ctx.Stages[0].IsBuild)
             {
@@ -72,18 +77,133 @@ internal static partial class TypeForgeEmitter
                 }
             }
 
-            writer.Indent = 0;
-            writer.WriteLine("}");
-            writer.WriteLine();
-
-            if (model.Namespace is not null)
-            {
-                writer.WriteLine("}");
-            }
+            CloseNesting(writer, model, indent);
 
             writer.WriteLine();
             return sw.ToString();
         }
+    }
+
+    /// <summary>Closes the builder, the containing types (innermost first) and the namespace brace —
+    /// mirroring the openings emitted before the builder declaration. <paramref name="builderLevel"/>
+    /// is the indent level the builder declaration was emitted at.</summary>
+    private static void CloseNesting(IndentedTextWriter writer, BuilderModel model, int builderLevel)
+    {
+        writer.Indent = builderLevel;
+        writer.WriteLine("}");
+        writer.WriteLine();
+
+        for (var i = model.ContainingTypes.Length - 1; i >= 0; i--)
+        {
+            writer.Indent = builderLevel - (model.ContainingTypes.Length - i);
+            writer.WriteLine("}");
+            writer.WriteLine();
+        }
+
+        if (model.Namespace is not null)
+        {
+            writer.Indent = 0;
+            writer.WriteLine("}");
+        }
+    }
+
+    /// <summary>Sets the writer's indent to a level relative to the builder's own body: level 1 is the
+    /// builder body, 2 and 3 the nested method bodies — shifted by the namespace/containing nesting.</summary>
+    private static void SetIndent(IndentedTextWriter writer, TypeForgeEmitContext ctx, int level)
+    {
+        writer.Indent = ctx.IndentOffset + level;
+    }
+
+    private static void EmitContainingTypeHeader(IndentedTextWriter writer, ContainingTypeModel containing)
+    {
+        var modifiers = ContainingTypeModifiers(containing.Symbol);
+        if (modifiers.Length > 0)
+        {
+            writer.Write(modifiers + " ");
+        }
+
+        writer.Write(ContainingTypeKeyword(containing.Symbol) + " " + containing.Symbol.Name);
+        AppendTypeParamList(writer, containing.Symbol.TypeParameters.Select(static tp => tp.Name).ToImmutableArray());
+        writer.WriteLine();
+
+        foreach (var tp in containing.Symbol.TypeParameters)
+        {
+            var where = TypeForgeEmitter.BuildWhereClause(tp);
+            if (where is not null)
+            {
+                writer.WriteLine(where);
+            }
+        }
+    }
+
+    /// <summary>The accessibility and shape modifiers of a containing type, preserved so the generated
+    /// partial part matches the user's declaration (<c>public static partial class</c>,
+    /// <c>internal sealed partial class</c>, <c>readonly partial record struct</c>, etc.).</summary>
+    private static string ContainingTypeModifiers(INamedTypeSymbol symbol)
+    {
+        var parts = new List<string>();
+
+        var accessibility = symbol.DeclaredAccessibility switch
+        {
+            Accessibility.Public => "public",
+            Accessibility.Internal => "internal",
+            Accessibility.Protected => "protected",
+            Accessibility.Private => "private",
+            Accessibility.ProtectedOrInternal => "protected internal",
+            Accessibility.ProtectedAndInternal => "private protected",
+            _ => "",
+        };
+
+        if (accessibility.Length > 0)
+        {
+            parts.Add(accessibility);
+        }
+
+        if (symbol.IsStatic)
+        {
+            parts.Add("static");
+        }
+
+        if (symbol.IsAbstract)
+        {
+            parts.Add("abstract");
+        }
+
+        if (symbol.IsSealed)
+        {
+            parts.Add("sealed");
+        }
+
+        if (symbol.IsRefLikeType)
+        {
+            parts.Add("ref");
+        }
+        else if (symbol.TypeKind == TypeKind.Struct && symbol.IsReadOnly)
+        {
+            parts.Add("readonly");
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    private static string ContainingTypeKeyword(INamedTypeSymbol symbol)
+    {
+        if (symbol.IsRefLikeType)
+        {
+            return "partial struct";
+        }
+
+        if (symbol.TypeKind == TypeKind.Interface)
+        {
+            return "partial interface";
+        }
+
+        if (symbol.IsRecord)
+        {
+            return symbol.TypeKind == TypeKind.Struct ? "partial record struct" : "partial record";
+        }
+
+        return symbol.TypeKind == TypeKind.Class ? "partial class" : "partial struct";
     }
 
     private static void EmitBuildMethodsOnStruct(IndentedTextWriter writer, TypeForgeEmitContext ctx)
@@ -144,22 +264,22 @@ internal static partial class TypeForgeEmitter
         IReadOnlyDictionary<string, string>? substitutions,
         ImmutableArray<string> invocationTypeArguments)
     {
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.Write("public " + TypeRenderer.Render(build.ReturnType, substitutions) + " " + build.MethodName);
         AppendTypeParamList(writer, methodTypeParams);
         writer.Write("(");
         EmitParameterList(writer, build.BuildParameters, substitutions);
         writer.WriteLine(")");
 
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         foreach (var where in whereClauses)
         {
             writer.WriteLine(where);
         }
 
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.WriteLine("{");
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         if (build.ReturnType.SpecialType != SpecialType.System_Void)
         {
             writer.Write("return ");
@@ -169,7 +289,7 @@ internal static partial class TypeForgeEmitter
         AppendTypeArgList(writer, invocationTypeArguments);
         writer.Write("(");
         writer.WriteLine(string.Join(", ", build.InvocationArguments) + ");");
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.WriteLine("}");
         writer.WriteLine();
     }
@@ -197,7 +317,7 @@ internal static partial class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitEntryTransition(writer, ctx.Model.IsFactory, entry, stageName, targetTypeArgs, freeMethodTypeParams, freeWhere, entry.Parameters, freeCtorArgs);
+        EmitEntryTransition(writer, ctx, ctx.Model.IsFactory, entry, stageName, targetTypeArgs, freeMethodTypeParams, freeWhere, entry.Parameters, freeCtorArgs);
 
         var hasTypePreset = entry.IntroducedTypeParameters.Any(static tp => tp.PresetType is not null);
         var hasValuePreset = entry.Parameters.Any(static p => p.PresetValue is not null);
@@ -240,7 +360,7 @@ internal static partial class TypeForgeEmitter
                 ? entry.Parameters.Where(static p => p.PresetValue is null).ToImmutableArray()
                 : entry.Parameters;
 
-            EmitEntryTransition(writer, ctx.Model.IsFactory, entry, stageName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, presetParams, presetCtorArgs, closedPresets);
+            EmitEntryTransition(writer, ctx, ctx.Model.IsFactory, entry, stageName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, presetParams, presetCtorArgs, closedPresets);
             return;
         }
 
@@ -251,12 +371,13 @@ internal static partial class TypeForgeEmitter
                 .Where(static p => p.PresetValue is null)
                 .ToImmutableArray();
 
-            EmitEntryTransition(writer, ctx.Model.IsFactory, entry, stageName, targetTypeArgs, freeMethodTypeParams, freeWhere, freeParams, presetCtorArgs);
+            EmitEntryTransition(writer, ctx, ctx.Model.IsFactory, entry, stageName, targetTypeArgs, freeMethodTypeParams, freeWhere, freeParams, presetCtorArgs);
         }
     }
 
     private static void EmitEntryTransition(
         IndentedTextWriter writer,
+        TypeForgeEmitContext ctx,
         bool isStatic,
         StageModel nextStage,
         string targetName,
@@ -267,7 +388,7 @@ internal static partial class TypeForgeEmitter
         IReadOnlyList<string> ctorArgs,
         IReadOnlyDictionary<string, string>? substitutions = null)
     {
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.Write("public ");
         if (isStatic)
         {
@@ -282,20 +403,20 @@ internal static partial class TypeForgeEmitter
         EmitParameterList(writer, parameters, substitutions);
         writer.WriteLine(")");
 
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         foreach (var where in whereClauses)
         {
             writer.WriteLine(where);
         }
 
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.WriteLine("{");
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.Write("return new " + targetName);
         AppendTypeArgList(writer, targetTypeArgs);
         writer.Write("(");
         writer.WriteLine(string.Join(", ", ctorArgs) + ");");
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.WriteLine("}");
         writer.WriteLine();
     }
@@ -371,7 +492,7 @@ internal static partial class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitEntryTransition(writer, false, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, target.Parameters, ctorArgs, closedPresets);
+        EmitEntryTransition(writer, ctx, false, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, target.Parameters, ctorArgs, closedPresets);
 
         return true;
     }
@@ -382,20 +503,20 @@ internal static partial class TypeForgeEmitter
         var stageName = ctx.StageTypeName(stageIndex);
         var typeParams = ctx.AccumulatedTypeParameters(stageIndex);
 
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.Write("public readonly ref struct " + stageName);
         AppendTypeParamList(writer, typeParams);
         writer.WriteLine();
 
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         foreach (var where in ctx.AccumulatedWhereClauses(stageIndex))
         {
             writer.WriteLine(where);
         }
 
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.WriteLine("{");
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
 
         var fields = ctx.AccumulatedFields(stageIndex);
         foreach (var f in fields)
@@ -413,18 +534,18 @@ internal static partial class TypeForgeEmitter
         writer.WriteLine(")");
 
         writer.WriteLine("{");
-        writer.Indent = 3;
+        SetIndent(writer, ctx, 3);
 
         foreach (var f in fields)
         {
             writer.WriteLine("_" + f.Name + " = " + f.Name + ";");
         }
 
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.WriteLine("}");
         writer.WriteLine();
 
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         var fieldRefs = fields.Select(static f => "_" + f.Name).ToArray();
 
         var nextIndex = stageIndex + 1;
@@ -439,7 +560,7 @@ internal static partial class TypeForgeEmitter
             EmitBuildMethods(writer, ctx, fieldRefs);
         }
 
-        writer.Indent = 1;
+        SetIndent(writer, ctx, 1);
         writer.WriteLine("}");
         writer.WriteLine();
     }
@@ -464,7 +585,7 @@ internal static partial class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitTransition(writer, nextStage, targetName, targetTypeArgs, freeMethodTypeParams, freeWhere,
+        EmitTransition(writer, ctx, nextStage, targetName, targetTypeArgs, freeMethodTypeParams, freeWhere,
             nextStage.Parameters, NameArgs(fieldRefs, nextStage.Parameters));
 
         // Preset variant: introduced types with [Preset] are replaced by their closed types, and
@@ -515,7 +636,7 @@ internal static partial class TypeForgeEmitter
                 ? nextStage.Parameters.Where(static p => p.PresetValue is null).ToImmutableArray()
                 : nextStage.Parameters;
 
-            EmitTransition(writer, nextStage, targetName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, presetParams, PresetArgs(fieldRefs, nextStage.Parameters));
+            EmitTransition(writer, ctx, nextStage, targetName, presetTypeArgs.ToImmutableArray(), presetMethodTypeParams, presetWhere, presetParams, PresetArgs(fieldRefs, nextStage.Parameters));
             return;
         }
 
@@ -536,7 +657,7 @@ internal static partial class TypeForgeEmitter
             return;
         }
 
-        EmitTransition(writer, nextStage, targetName, targetTypeArgs, freeMethodTypeParams, freeWhere, freeParams, PresetArgs(fieldRefs, nextStage.Parameters));
+        EmitTransition(writer, ctx, nextStage, targetName, targetTypeArgs, freeMethodTypeParams, freeWhere, freeParams, PresetArgs(fieldRefs, nextStage.Parameters));
     }
 
     /// <summary>
@@ -630,7 +751,7 @@ internal static partial class TypeForgeEmitter
             .Select(static w => w!)
             .ToImmutableArray();
 
-        EmitTransition(writer, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, target.Parameters, PresetArgs(fieldRefs, target.Parameters), closedPresets);
+        EmitTransition(writer, ctx, target, targetName, closedArgs.ToImmutableArray(), methodTypeParams, whereClauses, target.Parameters, PresetArgs(fieldRefs, target.Parameters), closedPresets);
     }
 
     /// <summary>
@@ -756,7 +877,7 @@ internal static partial class TypeForgeEmitter
             .Concat(target.Parameters.Select(static p => p.Name))
             .ToArray();
 
-        EmitTransition(writer, target, targetName, freeClosedArgs, freeMethodTypeParams, freeWhere, target.Parameters, freeCtorArgs);
+        EmitTransition(writer, ctx, target, targetName, freeClosedArgs, freeMethodTypeParams, freeWhere, target.Parameters, freeCtorArgs);
 
         // Preset flavour: the target's own preset generics close too and its preset parameters drop
         // out of the signature, substituted by the member value.
@@ -791,12 +912,13 @@ internal static partial class TypeForgeEmitter
                 .Concat(target.Parameters.Select(static p => p.PresetValue ?? p.Name))
                 .ToArray();
 
-            EmitTransition(writer, target, targetName, presetTypeArgs, presetMethodTypeParams, presetWhere, freeParams, presetCtorArgs, presetClosed);
+            EmitTransition(writer, ctx, target, targetName, presetTypeArgs, presetMethodTypeParams, presetWhere, freeParams, presetCtorArgs, presetClosed);
         }
     }
 
     private static void EmitTransition(
         IndentedTextWriter writer,
+        TypeForgeEmitContext ctx,
         StageModel nextStage,
         string targetName,
         ImmutableArray<string> targetTypeArgs,
@@ -806,7 +928,7 @@ internal static partial class TypeForgeEmitter
         IReadOnlyList<string> ctorArgs,
         IReadOnlyDictionary<string, string>? substitutions = null)
     {
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.Write("public " + targetName);
         AppendTypeArgList(writer, targetTypeArgs);
         writer.Write(" " + nextStage.Name);
@@ -815,20 +937,20 @@ internal static partial class TypeForgeEmitter
         EmitParameterList(writer, parameters, substitutions);
         writer.WriteLine(")");
 
-        writer.Indent = 3;
+        SetIndent(writer, ctx, 3);
         foreach (var where in whereClauses)
         {
             writer.WriteLine(where);
         }
 
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.WriteLine("{");
-        writer.Indent = 3;
+        SetIndent(writer, ctx, 3);
         writer.Write("return new " + targetName);
         AppendTypeArgList(writer, targetTypeArgs);
         writer.Write("(");
         writer.WriteLine(string.Join(", ", ctorArgs) + ");");
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.WriteLine("}");
         writer.WriteLine();
     }
@@ -938,22 +1060,22 @@ internal static partial class TypeForgeEmitter
         ImmutableArray<string> invocationTypeArguments,
         ImmutableArray<string>? invocationArguments = null)
     {
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.Write("public " + TypeRenderer.Render(build.ReturnType, substitutions) + " " + build.MethodName);
         AppendTypeParamList(writer, methodTypeParams);
         writer.Write("(");
         EmitParameterList(writer, build.BuildParameters, substitutions);
         writer.WriteLine(")");
 
-        writer.Indent = 3;
+        SetIndent(writer, ctx, 3);
         foreach (var where in whereClauses)
         {
             writer.WriteLine(where);
         }
 
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.WriteLine("{");
-        writer.Indent = 3;
+        SetIndent(writer, ctx, 3);
         if (build.ReturnType.SpecialType != SpecialType.System_Void)
         {
             writer.Write("return ");
@@ -963,7 +1085,7 @@ internal static partial class TypeForgeEmitter
         AppendTypeArgList(writer, invocationTypeArguments);
         writer.Write("(");
         writer.WriteLine(string.Join(", ", invocationArguments ?? build.InvocationArguments) + ");");
-        writer.Indent = 2;
+        SetIndent(writer, ctx, 2);
         writer.WriteLine("}");
         writer.WriteLine();
     }
@@ -979,6 +1101,11 @@ internal sealed class TypeForgeEmitContext
     public TypeForgeEmitContext(BuilderModel model)
     {
         Model = model;
+
+        // The emitted nesting depth: the namespace (when present) and every containing type add one
+        // level above the builder's own declaration. All the emitter's hard-coded relative indents
+        // (1 = builder body, 2, 3) are shifted by this offset.
+        IndentOffset = (model.Namespace is not null ? 1 : 0) + model.ContainingTypes.Length;
 
         var types = new List<string>();
 
@@ -1031,6 +1158,10 @@ internal sealed class TypeForgeEmitContext
     }
 
     public BuilderModel Model { get; }
+
+    /// <summary>The nesting depth above the builder's own declaration (namespace + containing types):
+    /// the emitter's relative indentation levels are offset by this value.</summary>
+    public int IndentOffset { get; }
 
     public ImmutableArray<StageModel> Stages => Model.Stages;
 

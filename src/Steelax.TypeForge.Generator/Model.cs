@@ -7,6 +7,7 @@ namespace Steelax.TypeForge.Generator;
 internal sealed record BuilderModel(
     string StructName,
     string? Namespace,
+    ImmutableArray<ContainingTypeModel> ContainingTypes,
     INamedTypeSymbol BuilderSymbol,
     ImmutableArray<ITypeParameterSymbol> StructTypeParameters,
     BuilderTypeKind TypeKind,
@@ -14,8 +15,41 @@ internal sealed record BuilderModel(
     ImmutableArray<StageModel> Stages,
     ImmutableArray<BuildMethodModel> BuildMethods)
 {
-    public string HintName => $"{StructName}.g.cs";
+    /// <summary>The generated file hint name: <c>TypeForge.{namespace}.{type path}.g.cs</c>, where each
+    /// generic type in the path (every containing type and the builder itself) carries a
+    /// <c>-{arity}</c> suffix. C# allows same-named types of different generic arity in one namespace,
+    /// so limiting the suffix to the builder alone would collide for nested builders — the per-type
+    /// arity keeps every hint name unique.</summary>
+    public string HintName
+    {
+        get
+        {
+            var parts = new List<string>();
+
+            if (Namespace is not null)
+            {
+                parts.Add(Namespace);
+            }
+
+            foreach (var containing in ContainingTypes)
+            {
+                parts.Add(TypePathSegment(containing.Symbol.Name, containing.Symbol.TypeParameters.Length));
+            }
+
+            parts.Add(TypePathSegment(StructName, StructTypeParameters.Length));
+
+            return "TypeForge." + string.Join(".", parts) + ".g.cs";
+        }
+    }
+
+    private static string TypePathSegment(string name, int arity)
+        => arity > 0 ? name + "-" + arity : name;
 }
+
+/// <summary>One type in the nesting chain of a <c>[TypeForgeBuilder]</c> builder. The generated partial
+/// re-declares the whole chain (with matching kind, accessibility and generic arity) so the builder
+/// partial can be added inside it.</summary>
+internal sealed record ContainingTypeModel(INamedTypeSymbol Symbol);
 
 /// <summary>The declaration shape of the builder type, used to emit the matching <c>partial</c> declaration.</summary>
 internal enum BuilderTypeKind

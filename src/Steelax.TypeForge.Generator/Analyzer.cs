@@ -392,9 +392,21 @@ internal static class TypeForgeAnalyzer
             .Select(static m => m!)
             .ToImmutableArray();
 
+        // The builder may be nested inside other types: the generated partial must re-declare the
+        // whole containing chain (outermost first), so the emitted code nests the same way.
+        var containingTypes = new List<ContainingTypeModel>();
+
+        for (var current = builder.ContainingType; current is not null; current = current.ContainingType)
+        {
+            containingTypes.Add(new ContainingTypeModel(current));
+        }
+
+        containingTypes.Reverse();
+
         var model = new BuilderModel(
             builder.Name,
             builder.ContainingNamespace?.IsGlobalNamespace == true ? null : builder.ContainingNamespace?.ToDisplayString(),
+            containingTypes.ToImmutableArray(),
             builder,
             builder.TypeParameters,
             ClassifyBuilderKind(builder),
