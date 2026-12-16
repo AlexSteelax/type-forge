@@ -93,6 +93,13 @@ new ContextBuilder<Service>(service).DoSomething();
 
 The builder may be declared as a `class`, `struct`, `record`, `record struct` or `ref struct`.
 
+The builder may also be **nested inside other types** (classes, structs, records): the generator
+re-declares the whole containing chain as `partial` — so every containing type must itself be
+`partial` — and emits the builder and its stages inside it. Generated file names follow
+`TypeForge.{namespace}.{containing path}.{name}.g.cs`, with a `-{arity}` suffix after **every generic
+type** in the path (`Outer<T>.AsyncSpooler<A, B>` → `TypeForge.NS.Outer-1.AsyncSpooler-2.g.cs`), so
+same-named generic hosts of different arity never collide.
+
 > Note: parameters **without** `[StepFor]` form the trailing "undefined" stage,
 > which is the terminal build stage; the terminal method is named after the `[ConstructFor]`
 > method itself (`Build`). Parameters tagged with `[StepFor(n)]`
@@ -191,13 +198,17 @@ never derives names from generic or argument names.
 
 ### Terminal build calls
 
-Exactly one plain `[ConstructFor]` method (the **primary**) defines the stage chain. Any number of
-`[ConstructFor(inherit = true)]` methods reuse that chain and differ only in the terminal call: their
-own return type, terminal arguments and new generic parameters. They inherit the whole stage markup —
-`[StepFor]`, `[StepWith]` and `[Preset]` on a generic declared by the primary may only be declared on
-the primary.
+The `[ConstructFor]` method that carries stage markup — `[StepWith]` on the method or `[StepFor]` on a
+parameter/generic — defines the stage chain (the **primary**), and there may be at most one. Any number
+of additional plain `[ConstructFor]` methods (without markup) reuse that chain and differ only in the
+terminal call: their own return type, terminal arguments and new generic parameters. They inherit the
+whole stage markup — `[StepFor]`, `[StepWith]` and `[Preset]` on a generic declared by the primary may
+only be declared on the primary.
 
-`[StepWith]` is **forbidden on inherited methods** (`TFG0004` enforces this).
+`[Preset]` on a generic the primary declares is **forbidden on alternative terminals** (`TFG0004`
+enforces this). Stage markup on a second `[ConstructFor]` method makes it a second chain-defining
+method (`TFG0003`). When no `[ConstructFor]` method carries markup, every method is its own standalone
+single-step terminal emitted directly on the struct.
 
 A `[ConstructFor]` method may be `async` and return a `Task` (or `Task<T>`): the generated terminal
 method simply forwards the returned task, so no special handling is needed.
@@ -342,7 +353,7 @@ public partial struct PolymorphicBuilder
         return new Cat(nickname, breed, temperament);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Dog AsDog(string nickname, string breed, int temperament, bool isTailDocked)
     {
         return new Dog(nickname, breed, temperament, isTailDocked);
@@ -372,10 +383,10 @@ var dog = new PolymorphicBuilder()
 | Attribute                | Target                          | Description                                                                                      |
 |--------------------------|---------------------------------|--------------------------------------------------------------------------------------------------|
 | `[TypeForgeBuilder]`     | `class` / `struct` / `record` / `record struct` / `ref struct` | Marks the (partial) type that will receive the generated chain. |
-| `[ConstructFor(inherit)]` | `method` (static or instance) | Marks a build method as a terminal path. Exactly one plain `[ConstructFor]` (`inherit: false`, the default) defines the stage chain; additional `[ConstructFor(inherit = true)]` methods reuse it as alternative terminal paths. |
+| `[ConstructFor]` | `method` (static or instance) | Marks a build method as a terminal path. The method carrying stage markup (`[StepWith]`/`[StepFor]`) defines the stage chain — at most one; additional plain `[ConstructFor]` methods (no markup) reuse it as alternative terminal paths. With no markup anywhere, every method is a standalone single-step terminal. |
 | `[StepFor(order)]`       | `parameter` / `generic parameter` | Assigns the element to an explicit stage `Stage{order}Args` (`uint`). Parameters without it form the trailing "undefined" stage (order `0` is emitted as `StageArgs`). |
-| `[StepWith(order, name)]`| `method` (repeatable, primary only) | Names the transition method for stage `order`. Every `[StepFor]` order must carry one. Forbidden on inherited methods. |
-| `[Preset(typeof(...))]` | `generic parameter`           | Splits the owning transition into two flavours: a free generic one and one substituting the preset type. On a build-stage generic (or an inheritor's own new generic) it splits the terminal method instead. A `typeof(...)` target on a parameter cannot provide a value and is an error (`TFG0009`). |
+| `[StepWith(order, name)]`| `method` (repeatable, primary only) | Names the transition method for stage `order`. Every `[StepFor]` order must carry one. |
+| `[Preset(typeof(...))]` | `generic parameter`           | Splits the owning transition into two flavours: a free generic one and one substituting the preset type. On a build-stage generic (or an alternative terminal's own new generic) it splits the terminal method instead. A `typeof(...)` target on a parameter cannot provide a value and is an error (`TFG0009`). |
 | `[Preset(name)]`      | `parameter` / `generic parameter` | Splits the owning transition into two flavours: one with the member explicit, and one using the named builder member's value — a `const`/`static readonly`/`readonly` field or a parameterless `static`/instance method. On a `[StepFor]` parameter it substitutes the value; on a generic parameter it closes the type directly from the factory's return type (no constraint-driven resolution). Must not be combined with an explicit default value (`TFG0008`). |
 
 ---
@@ -385,11 +396,10 @@ var dog = new PolymorphicBuilder()
 | Rule ID | Severity | Description |
 |---------|----------|-------------|
 | `TFG0001` | Error | `[StepWith(order, name)]` does not match any `[StepFor(order)]` — every `[StepWith]` must name an explicitly declared stage; the name is ignored. |
-| `TFG0002` | Error | The builder declares only `[ConstructFor(inherit = true)]` methods — a plain `[ConstructFor]` primary is required. |
-| `TFG0003` | Error | More than one plain `[ConstructFor]` method — exactly one primary defines the stage chain. |
-| `TFG0004` | Error | An inherited `[ConstructFor(inherit = true)]` method declares stage markup — `[StepWith]`, `[StepFor]`, or `[Preset]` on a generic declared by the primary. |
-| `TFG0005` | Error | An inherited `[ConstructFor(inherit = true)]` method omits a primary chain member (stage parameter or stage generic) by name. |
-| `TFG0006` | Error | An inherited `[ConstructFor(inherit = true)]` method declares a chain member with a different type or constraint — it must match the primary by name and type. |
+| `TFG0003` | Error | More than one `[ConstructFor]` method carries stage markup — exactly one method defines the stage chain. |
+| `TFG0004` | Error | An alternative `[ConstructFor]` method applies `[Preset]` to a generic parameter declared by the primary. |
+| `TFG0005` | Error | An alternative `[ConstructFor]` method omits a primary chain member (stage parameter or stage generic) by name. |
+| `TFG0006` | Error | An alternative `[ConstructFor]` method declares a chain member with a different type or constraint — it must match the primary by name and type. |
 | `TFG0007` | Error | The `[Preset]` target is not a field or a parameterless method of the builder type. |
 | `TFG0008` | Error | A parameter has both `[Preset]` and an explicit default value — competing ways to omit the argument; keep only one. |
 | `TFG0009` | Error | A `[Preset(typeof(...))]` target cannot provide a value for a parameter — use a member name, or put the type target on a generic parameter. |
@@ -402,9 +412,9 @@ var dog = new PolymorphicBuilder()
 ## 🔌 How It Works
 
 1. **Define.** Annotate a `partial` type (`class`, `struct`, `record`, `record struct` or `ref struct`) with
-   `[TypeForgeBuilder]` and declare one plain `[ConstructFor]` method (static or instance) whose signature
-   carries the stage information, plus any number of `[ConstructFor(inherit = true)]` alternative terminal
-   paths. The type may itself be generic and carry its own state (e.g. via a primary constructor).
+   `[TypeForgeBuilder]` and declare one `[ConstructFor]` method (static or instance) whose signature
+   carries the stage information, plus any number of plain alternative terminal paths. The type may itself be
+   generic and carry its own state (e.g. via a primary constructor).
 2. **Generate.** `TypeForgeGenerator` analyzes the primary method, builds a stage model, and emits the `partial`
    type (matching `class`/`struct`/`record`/`record struct`/`ref struct`) with the typed `StageArgs`/`Stage{n}Args`
    chain, the instance entry method (named after the first stage), transitions and terminal build calls. The
@@ -431,12 +441,12 @@ deliberately minimal and refuses to guess beyond them.
    generic parameter bypasses this: it closes the type directly from the factory's return type, so no constraint
    interface is required.
 
-3. **Stages accumulate identically across terminals.** Alternative build paths are declared as
-   `[ConstructFor(inherit = true)]` and fully inherit the primary chain: they must keep the primary's
-   stage parameter names (`breed`, `temperament`, ...) and stage generics, and may not
-   re-declare any stage markup (`TFG0004`–`TFG0006` catch violations). The chain itself is shared; only
-   the terminal call differs — and each terminal method is named after its own `[ConstructFor]` method.
-   Richer terminal-specific chains are out of scope.
+3. **Stages accumulate identically across terminals.** Alternative build paths are declared as plain
+   `[ConstructFor]` methods (without stage markup) and fully inherit the primary chain: they must keep the
+   primary's stage parameter names (`breed`, `temperament`, ...) and stage generics, and may not
+   apply `[Preset]` to a generic declared by the primary (`TFG0004`–`TFG0006` catch violations). The chain
+   itself is shared; only the terminal call differs — and each terminal method is named after its own
+   `[ConstructFor]` method. Richer terminal-specific chains are out of scope.
 
 4. **The builder instance is always carried, even for static `Build`.** For a static `[ConstructFor]` method the
    carried instance is unused scaffolding (the call is `Builder<...>.Build<...>`); only an **instance**

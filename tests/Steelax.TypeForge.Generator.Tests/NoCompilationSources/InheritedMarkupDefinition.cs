@@ -3,9 +3,9 @@ using Steelax.TypeForge.Generator.Tests.Common;
 
 namespace Steelax.TypeForge.Generator.Tests
 {
-    // An inheritor must not carry stage markup of its own: [StepWith] on the method, [StepFor] on a
-    // parameter or a generic, and [Preset] on a generic declared by the primary are all forbidden.
-    // The generator must emit TFG0004 (error).
+    // A [ConstructFor] method intended as an alternative terminal that nevertheless carries stage
+    // markup of its own — [StepWith] on the method and [StepFor] on a parameter. Markup makes it a
+    // chain-defining method, so with the primary present the generator must emit TFG0003 (error).
     [TypeForgeBuilder]
     public partial struct InheritedMarkupBuilder
     {
@@ -19,7 +19,7 @@ namespace Steelax.TypeForge.Generator.Tests
             return new Context<(TValue, TKey)>(true);
         }
 
-        [ConstructFor(inherit = true)]
+        [ConstructFor]
         [StepWith(0, "Warm")]
         static Context<(TValue, TKey, TWarm)> Build<TValue, TKey, [Preset(typeof(RestrictedStruct<>))] TWarm>(
             Context<TValue> left,

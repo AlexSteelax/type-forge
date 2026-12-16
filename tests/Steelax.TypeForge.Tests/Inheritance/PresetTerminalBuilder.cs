@@ -3,11 +3,11 @@ using Steelax.TypeForge.Tests.Common;
 namespace Steelax.TypeForge.Tests.Inheritance;
 
 /// <summary>
-///     Several <c>[ConstructFor(inherit = true)]</c> paths, each introducing its own terminal generic
-///     (<c>[Preset(typeof(...))]</c>) and a matching terminal argument of that generic type. The
-///     generics differ by name (<c>TCat</c>, <c>TDog</c>, <c>TRat</c>, <c>TChicken</c>) but all close to
-///     the same preset type, so every path yields a terminal with both a free-generic flavour and a
-///     preset-applied flavour.
+///     Several alternative terminal paths (plain <c>[ConstructFor]</c> methods without stage markup),
+///     each introducing its own terminal generic (<c>[Preset(typeof(...))]</c>) and a matching terminal
+///     argument of that generic type. The generics differ by name (<c>TCat</c>, <c>TDog</c>, <c>TRat</c>,
+///     <c>TChicken</c>) but all close to the same preset type, so every path yields a terminal with both
+///     a free-generic flavour and a preset-applied flavour.
 /// </summary>
 [TypeForgeBuilder]
 public partial struct PresetTerminalBuilder
@@ -24,7 +24,7 @@ public partial struct PresetTerminalBuilder
         return new Context<TKey>(true);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Context<(TKey, TCat)> AsCat<TKey, [Preset(typeof(RestrictedStruct<>))] TCat>(
         IFactory<TKey> keyFactory,
         IFactory<TKey, TCat> catFactory)
@@ -33,7 +33,7 @@ public partial struct PresetTerminalBuilder
         return new Context<(TKey, TCat)>(true);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Context<(TKey, TDog)> AsDog<TKey, [Preset(typeof(RestrictedStruct<>))] TDog>(
         IFactory<TKey> keyFactory,
         IFactory<TKey, TDog> dogFactory)
@@ -42,7 +42,7 @@ public partial struct PresetTerminalBuilder
         return new Context<(TKey, TDog)>(true);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Context<(TKey, TRat)> AsRat<TKey, [Preset(typeof(RestrictedStruct<>))] TRat>(
         IFactory<TKey> keyFactory,
         IFactory<TKey, TRat> ratFactory)
@@ -51,7 +51,7 @@ public partial struct PresetTerminalBuilder
         return new Context<(TKey, TRat)>(true);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Context<(TKey, TChicken)> AsChicken<TKey, [Preset(typeof(RestrictedStruct<>))] TChicken>(
         IFactory<TKey> keyFactory,
         IFactory<TKey, TChicken> chickenFactory)

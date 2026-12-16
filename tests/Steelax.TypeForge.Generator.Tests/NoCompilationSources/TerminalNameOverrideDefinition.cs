@@ -20,7 +20,7 @@ namespace Steelax.TypeForge.Generator.Tests
             return new Context<(TKey, TValue)>(true);
         }
 
-        [ConstructFor(inherit = true)]
+        [ConstructFor]
     
         static Context<(TKey, TValue, TWarm)> WarmAccumulate<TKey, TValue, TWarm>(
             Context<TValue> left,

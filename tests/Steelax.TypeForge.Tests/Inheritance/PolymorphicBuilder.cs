@@ -5,7 +5,7 @@ namespace Steelax.TypeForge.Tests.Inheritance;
 /// <summary>
 ///     A pet is assembled from the same parts and finalized as one of several animals. Each path names
 ///     its own terminal method after itself and returns its own animal type: <c>AsCat</c> returns a
-///     <c>Cat</c>, the inherited <c>AsDog(nickname, isTailDocked)</c> returns a <c>Dog</c> — only dogs
+///     <c>Cat</c>, the alternative <c>AsDog(nickname, isTailDocked)</c> returns a <c>Dog</c> — only dogs
 ///     have their tails docked.
 /// </summary>
 [TypeForgeBuilder]
@@ -28,7 +28,7 @@ public partial struct PolymorphicBuilder
         return new Cat(nickname, breed, temperament);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Dog AsDog(
         string nickname,
         string breed,

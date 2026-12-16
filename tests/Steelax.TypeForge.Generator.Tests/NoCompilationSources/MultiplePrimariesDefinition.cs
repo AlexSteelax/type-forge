@@ -3,12 +3,13 @@ using Steelax.TypeForge.Generator.Tests.Common;
 
 namespace Steelax.TypeForge.Generator.Tests
 {
-    // Two plain [ConstructFor] methods: the chain has no single source of truth.
-    // The generator must emit TFG0003 (error) for the second primary.
+    // Two [ConstructFor] methods that both carry stage markup: the chain would have two sources of
+    // truth. The generator must emit TFG0003 (error) for the second chain-defining method.
     [TypeForgeBuilder]
     public partial struct MultiplePrimariesBuilder
     {
         [ConstructFor]
+        [StepWith(0, "PartitionBy")]
         static Context<(TValue, TKey)> Build<TValue, TKey>(
             Context<TValue> left,
             [StepFor(0)] MapSelector<TValue, TKey> keySelector,
@@ -18,9 +19,10 @@ namespace Steelax.TypeForge.Generator.Tests
         }
 
         [ConstructFor]
+        [StepWith(0, "PartitionByWarm")]
         static Context<(TValue, TKey, TWarm)> Build<TValue, TKey, TWarm>(
             Context<TValue> left,
-            MapSelector<TValue, TKey> keySelector,
+            [StepFor(0)] MapSelector<TValue, TKey> keySelector,
             CustomOptions options,
             IFactory<TKey, TValue, TWarm> warmFactory)
         {

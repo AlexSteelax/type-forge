@@ -3,8 +3,8 @@ using Steelax.TypeForge.Generator.Tests.Common;
 
 namespace Steelax.TypeForge.Generator.Tests
 {
-    // [StepWith] is forbidden on inherited methods entirely.
-    // The generator must emit TFG0004 (error).
+    // A [StepWith] on a second [ConstructFor] method marks it as chain-defining too, so with the
+    // primary present the generator must emit TFG0003 (error) — stage names cannot be re-declared.
     [TypeForgeBuilder]
     public partial struct InvalidTerminalNameOverrideBuilder
     {
@@ -20,7 +20,7 @@ namespace Steelax.TypeForge.Generator.Tests
             return new Context<(TKey, TValue)>(true);
         }
 
-        [ConstructFor(inherit = true)]
+        [ConstructFor]
         [StepWith(0, "RenamedStage")]
         static Context<(TKey, TValue, TWarm)> Build<TKey, TValue, TWarm>(
             Context<TValue> left,

@@ -3,13 +3,14 @@ using Steelax.TypeForge.Generator.Tests.Common;
 
 namespace Steelax.TypeForge.Generator.Tests
 {
-    // Every [ConstructFor] method is an inheritor: there is no plain [ConstructFor] method to define
-    // the stage chain. The generator must emit TFG0002 (error).
+    // No [StepWith]/[StepFor] markup on any method: every [ConstructFor] method is its own standalone
+    // single-step terminal emitted directly on the struct (each keeps its own signature and name, so
+    // the 'Internal' service prefix is required to name the generated public terminals).
     [TypeForgeBuilder]
-    public partial struct NoPrimaryBuilder
+    public partial struct StandaloneTerminalsBuilder
     {
-        [ConstructFor(inherit = true)]
-        static Context<(TValue, TKey)> Build<TValue, TKey>(
+        [ConstructFor]
+        static Context<(TValue, TKey)> InternalBuild<TValue, TKey>(
             Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             CustomOptions options)
@@ -17,8 +18,8 @@ namespace Steelax.TypeForge.Generator.Tests
             return new Context<(TValue, TKey)>(true);
         }
 
-        [ConstructFor(inherit = true)]
-        static Context<(TValue, TKey, TWarm)> Build<TValue, TKey, TWarm>(
+        [ConstructFor]
+        static Context<(TValue, TKey, TWarm)> InternalBuildWarm<TValue, TKey, TWarm>(
             Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,
             CustomOptions options,

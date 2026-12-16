@@ -52,22 +52,15 @@ internal static class TypeForgeAnalyzer
             }
         }
 
-        var primaries = constructMethods.Where(static m => !GetConstructForInherit(m)).ToArray();
-        var inheritors = constructMethods.Where(GetConstructForInherit).ToArray();
+        // The method carrying stage markup ([StepWith]/[StepFor]) defines the chain — at most one.
+        // Methods without markup are alternative terminal paths reusing that chain. When no method
+        // carries markup, every [ConstructFor] method is its own standalone single-step terminal and
+        // the first one drives the stage analysis.
+        var chainDefiners = constructMethods.Where(HasStageMarkup).ToArray();
 
-        if (primaries.Length == 0)
+        if (chainDefiners.Length > 1)
         {
-            diagnostics.Add(Diagnostic.Create(
-                NoPrimaryConstructForDescriptor,
-                constructMethods[0].Locations.Length > 0 ? constructMethods[0].Locations[0] : null,
-                builder.Name));
-
-            return new TypeForgeResult(null, diagnostics.ToImmutableArray());
-        }
-
-        if (primaries.Length > 1)
-        {
-            foreach (var extra in primaries.Skip(1))
+            foreach (var extra in chainDefiners.Skip(1))
             {
                 diagnostics.Add(Diagnostic.Create(
                     MultiplePrimaryConstructForDescriptor,
@@ -79,7 +72,11 @@ internal static class TypeForgeAnalyzer
             return new TypeForgeResult(null, diagnostics.ToImmutableArray());
         }
 
-        var primary = primaries[0];
+        var primary = chainDefiners.Length == 1 ? chainDefiners[0] : constructMethods[0];
+
+        var inheritors = chainDefiners.Length == 1
+            ? constructMethods.Where(m => !ReferenceEquals(m, primary)).ToArray()
+            : [];
 
         var stepNames = CollectStepNames(primary);
 
@@ -432,10 +429,11 @@ internal static class TypeForgeAnalyzer
         return builder.TypeKind == TypeKind.Class ? BuilderTypeKind.Class : BuilderTypeKind.Struct;
     }
 
-    /// <summary>Validates every <c>[ConstructFor(inherit = true)]</c> method: <c>[StepWith]</c> and
-    /// <c>[StepFor]</c> are forbidden, and a <c>[Preset]</c> on a generic declared by the primary is
-    /// forbidden. The method must also declare every chain member (stage parameter and stage generic) of
-    /// the primary by name.</summary>
+    /// <summary>Validates every alternative terminal method (a <c>[ConstructFor]</c> method without
+    /// stage markup, when a chain-defining primary exists): a <c>[Preset]</c> on a generic declared by
+    /// the primary is forbidden, and the method must declare every chain member (stage parameter and
+    /// stage generic) of the primary by name. <c>[StepWith]</c>/<c>[StepFor]</c> need no check here —
+    /// their presence would make the method a chain-defining primary instead.</summary>
     private static void ValidateInheritedMethods(
         IEnumerable<IMethodSymbol> inheritors,
         IEnumerable<StageModel> stages,
@@ -467,45 +465,15 @@ internal static class TypeForgeAnalyzer
 
         foreach (var method in inheritorList)
         {
-            if (GetAttr(method, StepWithAttr) is not null)
-            {
-                diagnostics.Add(Diagnostic.Create(
-                    InheritedMarkupDescriptor,
-                    method.Locations.Length > 0 ? method.Locations[0] : null,
-                    method.Name,
-                    "[StepWith]"));
-            }
-
-            foreach (var parameter in method.Parameters)
-            {
-                if (GetStepForOrder(parameter) is not null)
-                {
-                    diagnostics.Add(Diagnostic.Create(
-                        InheritedMarkupDescriptor,
-                        parameter.Locations.Length > 0 ? parameter.Locations[0] : null,
-                        method.Name,
-                        "[StepFor]"));
-                }
-            }
-
             foreach (var typeParameter in method.TypeParameters)
             {
-                if (GetGenericStepForOrder(typeParameter) is not null)
-                {
-                    diagnostics.Add(Diagnostic.Create(
-                        InheritedMarkupDescriptor,
-                        typeParameter.Locations.Length > 0 ? typeParameter.Locations[0] : null,
-                        method.Name,
-                        "[StepFor]"));
-                }
-
                 if (GetAttr(typeParameter, PresetAttr) is not null && primaryTypeParamNames.Contains(typeParameter.Name))
                 {
                     diagnostics.Add(Diagnostic.Create(
-                        InheritedMarkupDescriptor,
+                        InheritedPresetDescriptor,
                         typeParameter.Locations.Length > 0 ? typeParameter.Locations[0] : null,
                         method.Name,
-                        "[Preset]"));
+                        typeParameter.Name));
                 }
             }
 
@@ -592,29 +560,22 @@ internal static class TypeForgeAnalyzer
         return string.Join(",", parts);
     }
 
-    private static bool GetConstructForInherit(IMethodSymbol method)
+    /// <summary>True when the method declares any stage markup of its own — a <c>[StepWith]</c> on the
+    /// method, a <c>[StepFor]</c> on a parameter, or a <c>[StepFor]</c> on a generic parameter. Such a
+    /// method is the chain-defining primary.</summary>
+    private static bool HasStageMarkup(IMethodSymbol method)
     {
-        var attr = GetAttr(method, ConstructForAttr);
-
-        if (attr is null)
+        if (GetAttr(method, StepWithAttr) is not null)
         {
-            return false;
+            return true;
         }
 
-        foreach (var pair in attr.NamedArguments)
+        if (method.Parameters.Any(static p => GetStepForOrder(p) is not null))
         {
-            if (pair.Key == "inherit" && pair.Value.Value is bool b)
-            {
-                return b;
-            }
+            return true;
         }
 
-        if (attr.ConstructorArguments.Length > 0 && attr.ConstructorArguments[0].Value is bool first)
-        {
-            return first;
-        }
-
-        return false;
+        return method.TypeParameters.Any(static tp => GetGenericStepForOrder(tp) is not null);
     }
 
     /// <summary>Reads the <c>IsFactory</c> flag from <c>[TypeForgeBuilder]</c>: a static factory chain
@@ -1070,42 +1031,34 @@ internal static class TypeForgeAnalyzer
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    internal static readonly DiagnosticDescriptor NoPrimaryConstructForDescriptor = new(
-        "TFG0002",
-        "Missing primary [ConstructFor] method",
-        "Type '{0}' declares only [ConstructFor(inherit = true)] methods; exactly one plain [ConstructFor] method must define the stage chain",
-        "Steelax.TypeForge.Generator",
-        DiagnosticSeverity.Error,
-        isEnabledByDefault: true);
-
     internal static readonly DiagnosticDescriptor MultiplePrimaryConstructForDescriptor = new(
         "TFG0003",
-        "Multiple primary [ConstructFor] methods",
-        "Type '{1}' declares method '{0}' as a second primary [ConstructFor]; exactly one plain [ConstructFor] method is allowed — mark this one [ConstructFor(inherit = true)]",
+        "Multiple chain-defining [ConstructFor] methods",
+        "Type '{1}' declares method '{0}' as a second chain-defining [ConstructFor]; exactly one [ConstructFor] method may carry stage markup ([StepWith]/[StepFor]) — remove the markup to make it an alternative terminal, or remove the other chain definition",
         "Steelax.TypeForge.Generator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    internal static readonly DiagnosticDescriptor InheritedMarkupDescriptor = new(
+    internal static readonly DiagnosticDescriptor InheritedPresetDescriptor = new(
         "TFG0004",
-        "Stage markup on an inherited [ConstructFor] method",
-        "Method '{0}' is [ConstructFor(inherit = true)] and inherits the primary stage chain; attribute '{1}' is not allowed here",
+        "Preset on a generic declared by the primary",
+        "Method '{0}' is an alternative [ConstructFor] terminal and applies [Preset] to generic parameter '{1}' that the primary declares — the primary owns that generic's preset; remove the [Preset] or rename the generic",
         "Steelax.TypeForge.Generator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     internal static readonly DiagnosticDescriptor MissingChainMemberDescriptor = new(
         "TFG0005",
-        "Inherited [ConstructFor] method misses a chain member",
-        "Method '{0}' is [ConstructFor(inherit = true)] and must declare the primary chain member '{1}' by name",
+        "Alternative [ConstructFor] method misses a chain member",
+        "Method '{0}' is an alternative [ConstructFor] terminal and must declare the primary chain member '{1}' by name",
         "Steelax.TypeForge.Generator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     internal static readonly DiagnosticDescriptor ChainMemberMismatchDescriptor = new(
         "TFG0006",
-        "Chain member type mismatch on an inherited method",
-        "Method '{0}' is [ConstructFor(inherit = true)] and declares chain member '{1}' with a different type or constraint — it must match the primary by name and type",
+        "Chain member type mismatch on an alternative terminal",
+        "Method '{0}' is an alternative [ConstructFor] terminal and declares chain member '{1}' with a different type or constraint — it must match the primary by name and type",
         "Steelax.TypeForge.Generator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

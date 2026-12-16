@@ -48,8 +48,9 @@ public class TypeForgeGeneratorTests
     [Fact]
     public void InheritedConstructFor_ReusesPrimaryChain()
     {
-        // The second method is [ConstructFor(inherit = true)]: it must be accepted and emit a second
-        // terminal without any of the new diagnostics firing.
+        // The second method carries no stage markup, so it is automatically an alternative terminal
+        // reusing the primary chain — it must be accepted and emit a second terminal without any of
+        // the new diagnostics firing.
         var run = RunGenerator(CommonSource, GetNoCompilationSource("WarmingDefinition"));
 
         Assert.False(run.Diagnostics.Any(d => d.Id is "TFG0002" or "TFG0003" or "TFG0004" or "TFG0005"), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
@@ -111,13 +112,17 @@ public class TypeForgeGeneratorTests
     }
 
     [Fact]
-    public void OnlyInheritedConstructFor_ReportsMissingPrimary()
+    public void ConstructForMethodsWithoutMarkup_AreStandaloneTerminals()
     {
-        var run = RunGenerator(CommonSource, GetNoCompilationSource("NoPrimaryDefinition"));
+        // No [StepWith]/[StepFor] anywhere: every [ConstructFor] method is its own single-step
+        // terminal emitted directly on the struct, no primary required.
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("StandaloneTerminalsDefinition"));
 
-        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0002").ToArray();
-        Assert.Single(diagnostics);
-        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+        Assert.False(run.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
+
+        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
+        Assert.Contains(" Build<TValue, TKey>(", all);
+        Assert.Contains(" BuildWarm<TValue, TKey, TWarm>(", all);
     }
 
     [Fact]
@@ -131,13 +136,39 @@ public class TypeForgeGeneratorTests
     }
 
     [Fact]
-    public void InheritedConstructFor_WithStageMarkup_ReportsError()
+    public void SecondChainDefiningMethod_WithStageMarkup_ReportsError()
     {
+        // Stage markup on a second [ConstructFor] method makes it a second chain-defining method —
+        // the generator must emit TFG0003 (error).
         var run = RunGenerator(CommonSource, GetNoCompilationSource("InheritedMarkupDefinition"));
 
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0003").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+    }
+
+    [Fact]
+    public void SecondChainDefiningMethod_WithStepWithOnly_ReportsError()
+    {
+        // Even a bare [StepWith] on a second [ConstructFor] method marks it as chain-defining
+        // (TFG0003), so stage names cannot be re-declared.
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("InvalidTerminalNameOverrideDefinition"));
+
+        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0003").ToArray();
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
+    }
+
+    [Fact]
+    public void AlternativeTerminal_PresetOnPrimaryGeneric_ReportsError()
+    {
+        // An alternative terminal may [Preset] its own generics, but not one the primary declares —
+        // that generic's preset is owned by the chain (TFG0004).
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("InheritedPresetOnPrimaryGenericDefinition"));
+
         var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0004").ToArray();
-        Assert.NotEmpty(diagnostics);
-        Assert.All(diagnostics, static d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+        Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
     }
 
     [Fact]
@@ -225,17 +256,6 @@ public class TypeForgeGeneratorTests
 
         Assert.Contains("WarmAccumulate<TWarm>(global::Steelax.TypeForge.Generator.Tests.Common.Context<TValue> left", all);
         Assert.Contains("Build(global::Steelax.TypeForge.Generator.Tests.Common.Context<TValue> left, global::Steelax.TypeForge.Generator.Tests.Common.CustomOptions options)", all);
-    }
-
-    [Fact]
-    public void InheritedConstructFor_StepWith_ReportsError()
-    {
-        // [StepWith] is forbidden on inherited methods entirely (TFG0004).
-        var run = RunGenerator(CommonSource, GetNoCompilationSource("InvalidTerminalNameOverrideDefinition"));
-
-        var diagnostics = run.Diagnostics.Where(static d => d.Id == "TFG0004").ToArray();
-        Assert.Single(diagnostics);
-        Assert.Equal(DiagnosticSeverity.Error, diagnostics[0].Severity);
     }
 
     [Fact]

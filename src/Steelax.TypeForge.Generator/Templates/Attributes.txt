@@ -24,21 +24,13 @@ namespace Steelax.TypeForge
     }
 
     /// <summary>Marks a build method as a terminal path of the builder chain. The method's name becomes
-    /// the generated terminal method's name, and its signature carries the stage information.</summary>
+    /// the generated terminal method's name, and its signature carries the stage information. A method
+    /// carrying stage markup (<c>[StepWith]</c>/<c>[StepFor]</c>) defines the stage chain — at most one
+    /// such method is allowed; methods without markup are alternative terminal paths reusing that chain,
+    /// or, when no method carries markup, standalone single-step terminals.</summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     internal sealed class ConstructForAttribute : Attribute
     {
-        /// <summary>Initializes the attribute.</summary>
-        /// <param name="inheritValue">When <c>true</c>, the method reuses the primary chain as an
-        /// alternative terminal path and may not re-declare any stage markup.</param>
-        public ConstructForAttribute(bool inheritValue = false)
-        {
-            inherit = inheritValue;
-        }
-
-        /// <summary>Whether this method is an alternative terminal path (<c>true</c>) or the primary
-        /// definition of the chain (<c>false</c>, the default).</summary>
-        public bool inherit { get; set; }
     }
 
     /// <summary>Assigns a parameter or generic parameter to an explicit stage <c>Stage{order}Args</c>.

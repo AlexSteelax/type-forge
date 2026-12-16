@@ -22,7 +22,7 @@ namespace Steelax.TypeForge.Generator.Tests
             return new Context<(TKey, TValue, THasher)>(true);
         }
 
-        [ConstructFor(inherit = true)]
+        [ConstructFor]
         static Context<(TKey, TValue, THasher, TWarm)> End<TValue, TKey, THasher, [Preset(typeof(SecondRestrictedStruct<>))] TWarm>(
             Context<TValue> left,
             CustomOptions options,

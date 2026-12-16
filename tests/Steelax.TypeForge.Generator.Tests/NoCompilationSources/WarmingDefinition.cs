@@ -26,7 +26,7 @@ namespace Steelax.TypeForge.Generator.Tests
         }
 
         // A second terminal path that reuses the same stage chain.
-        [ConstructFor(inherit = true)]
+        [ConstructFor]
         static Context<(TKey, TValue, TWarm)> BuildWarm<TKey, TValue, TGroup, TWarm, THasher>(
             Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,

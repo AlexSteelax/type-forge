@@ -20,7 +20,7 @@ namespace Steelax.TypeForge.Generator.Tests
             return new Context<(TValue, TKey)>(true);
         }
 
-        [ConstructFor(inherit = true)]
+        [ConstructFor]
         static Context<(TKey, TWarm)> Build<TKey, TWarm>(
             Context<TKey> left,
             CustomOptions options,

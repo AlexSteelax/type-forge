@@ -20,7 +20,7 @@ namespace Steelax.TypeForge.Generator.Tests
             return new Context<(TKey, TValue)>(true);
         }
 
-        [ConstructFor(inherit = true)]
+        [ConstructFor]
         static Context<(TKey, TValue, TWarm)> Execute<TValue, TKey, TWarm>(
             Context<TValue> left,
             MapSelector<TValue, TKey> keySelector,

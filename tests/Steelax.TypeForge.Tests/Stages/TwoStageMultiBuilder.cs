@@ -4,8 +4,8 @@ namespace Steelax.TypeForge.Tests.Stages;
 
 /// <summary>
 ///     A two-stage chain with three terminal paths on the trailing "undefined" stage: the primary
-///     takes only the chain fields, the first inherited path adds its own argument, and the second
-///     inherited path adds its own free generic.
+///     takes only the chain fields, the first alternative path adds its own argument, and the second
+///     alternative path adds its own free generic.
 /// </summary>
 [TypeForgeBuilder]
 public partial struct TwoStageMultiBuilder
@@ -24,13 +24,13 @@ public partial struct TwoStageMultiBuilder
         return new Pet(nickname, breed, temperament, IsTailDocked: false);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Pet Build(string nickname, string breed, int temperament, bool hasTail)
     {
         return new Pet(nickname, breed, temperament, hasTail);
     }
 
-    [ConstructFor(inherit = true)]
+    [ConstructFor]
     static Pet Build<TWarm>(string nickname, string breed, int temperament, TWarm warm)
     {
         _ = warm;
