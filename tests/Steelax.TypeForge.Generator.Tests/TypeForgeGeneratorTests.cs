@@ -340,6 +340,23 @@ public class TypeForgeGeneratorTests
     }
 
     [Fact]
+    public void CustomTypeDefaults_AreEmittedFullyQualified()
+    {
+        // Defaults of custom types (enum member, default(SomeStruct)) referenced by simple name in the
+        // source would not resolve in the generated file (no usings, parent namespace) — the generator
+        // must emit them with global:: qualification.
+        var run = RunGenerator(GetNoCompilationSource("EnumDefaultDefinition"));
+
+        Assert.False(run.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
+
+        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
+        Assert.Contains("global::Steelax.TypeForge.Generator.Tests.Defaults.Flavor.Vanilla", all);
+        Assert.Contains("default(global::Steelax.TypeForge.Generator.Tests.Defaults.Size)", all);
+        Assert.DoesNotContain("= Flavor.Vanilla", all);
+        Assert.DoesNotContain("default(Size)", all);
+    }
+
+    [Fact]
     public void NestedBuilder_EmitsContainingChainAndHintNames()
     {
         var run = RunGenerator(CommonSource, GetNoCompilationSource("NestedBuilderDefinition"));

@@ -946,8 +946,10 @@ internal static class TypeForgeAnalyzer
         symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.Name == name);
 
     /// <summary>Returns the default value literal text of a parameter, or <c>null</c> when the parameter
-    /// has no default. The user's expression is copied verbatim, so the compiler keeps the defaults
-    /// correctly placed (they must be trailing in the user's method anyway).</summary>
+    /// has no default. The generated file carries no using directives and may sit in a different namespace
+    /// than the default's type, so type references are emitted fully-qualified: an enum default is
+    /// reconstructed as <c>global::Ns.Enum.Member</c> from the parameter type and constant value, and a
+    /// <c>default(Type)</c> default is re-qualified. Other constant expressions are copied verbatim.</summary>
     private static string? GetDefaultValue(IParameterSymbol p)
     {
         if (!p.HasExplicitDefaultValue)
@@ -955,10 +957,57 @@ internal static class TypeForgeAnalyzer
             return null;
         }
 
-        return p.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax syntax &&
-            syntax.Default?.Value is { } value
-            ? value.ToString()
-            : null;
+        // An enum default references a member by name in the source (MyEnum.Active, or a bare name
+        // resolved via a using); the bare text would not resolve from the generated file, so re-emit
+        // the fully-qualified member from the parameter type and its constant value.
+        if (p.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType && p.ExplicitDefaultValue is not null)
+        {
+            var member = enumType.GetMembers()
+                .OfType<IFieldSymbol>()
+                .FirstOrDefault(f => f.HasConstantValue && ConstantEquals(f.ConstantValue, p.ExplicitDefaultValue));
+
+            if (member is not null)
+            {
+                return TypeRenderer.Render(enumType) + "." + member.Name;
+            }
+        }
+
+        if (p.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ParameterSyntax syntax ||
+            syntax.Default?.Value is not { } value)
+        {
+            return null;
+        }
+
+        // default(MyStruct) → default(global::Ns.MyStruct). Only when the syntax's type is a simple
+        // name matching the parameter's; a type parameter default stays verbatim (it is in scope in
+        // the generated method anyway), and an exotic convertible-type default is left untouched.
+        if (value is DefaultExpressionSyntax { Type: IdentifierNameSyntax typeName } &&
+            p.Type is INamedTypeSymbol namedType &&
+            typeName.Identifier.ValueText == namedType.Name)
+        {
+            return "default(" + TypeRenderer.Render(namedType) + ")";
+        }
+
+        return value.ToString();
+    }
+
+    /// <summary>Compares two boxed constants, tolerant of enum members whose underlying value boxes as
+    /// the underlying type (and of <c>ulong</c>-backed values beyond <see cref="long"/>'s range).</summary>
+    private static bool ConstantEquals(object? left, object? right)
+    {
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return System.Convert.ToInt64(left) == System.Convert.ToInt64(right);
+        }
+        catch (OverflowException)
+        {
+            return System.Convert.ToUInt64(left) == System.Convert.ToUInt64(right);
+        }
     }
 
     /// <summary>Resolves a <c>[Preset]</c> on a <c>[StepFor]</c> parameter: the preset variant of the
