@@ -783,9 +783,19 @@ internal static class TypeForgeAnalyzer
     /// <summary>Closes a generic parameter from a <c>[Preset]</c> factory's return type: the factory's
     /// own generic parameters are replaced by the context method's same-named ones, so e.g.
     /// <c>DefaultHasher&lt;TKey&gt; GetDefaultHasher()</c> closes <c>THasher</c> to
-    /// <c>DefaultHasher&lt;TKey&gt;</c>.</summary>
+    /// <c>DefaultHasher&lt;TKey&gt;</c>. When the target names the builder's own generic parameter
+    /// (<c>[Preset(nameof(T))] T2</c>), the generic is pinned to that type parameter directly.</summary>
     private static ITypeSymbol? ResolvePresetType(ITypeParameterSymbol tp, string targetName, IMethodSymbol contextMethod, INamedTypeSymbol builder, List<Diagnostic> diagnostics)
     {
+        // [Preset(nameof(T))] closes the generic to the builder's type parameter T itself. The stages
+        // nest inside the builder, so T is in scope at every emission point and renders as the bare
+        // parameter name; nothing needs to be rewritten.
+        var builderTypeParameter = builder.TypeParameters.FirstOrDefault(t => t.Name == targetName);
+        if (builderTypeParameter is not null)
+        {
+            return builderTypeParameter;
+        }
+
         var method = builder.GetMembers(targetName).OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == 0);
 
         if (method is null)

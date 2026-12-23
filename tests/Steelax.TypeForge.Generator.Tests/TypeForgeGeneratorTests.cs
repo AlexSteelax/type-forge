@@ -434,4 +434,29 @@ public class TypeForgeGeneratorTests
         // unmanaged must not degrade to struct.
         Assert.DoesNotContain("where TUnmanaged : struct", all);
     }
+
+    [Fact]
+    public void BuilderTypeParameterPreset_ClosesGenericToBuilderType()
+    {
+        // [Preset(nameof(T))] T2 pins the chain generic to the builder's own type parameter T, on both
+        // the single-step terminal and a [StepFor] branch: each emits a free-generic flavour and a
+        // preset flavour substituting T.
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("BuilderPresetDefinition"));
+
+        Assert.False(run.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
+
+        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
+
+        // Single-step terminal: Call() presets T2 := T, Call<T2>() stays free.
+        Assert.Contains("public void Call()", all);
+        Assert.Contains("public void Call<T2>()", all);
+        Assert.Contains("InternalCall<T>()", all);
+        Assert.Contains("InternalCall<T2>()", all);
+
+        // StepFor branch: SetValue() presets TValue := T (returning StageArgs<T>), SetValue<TValue>()
+        // stays free; the terminal is generic over the carried TValue, bound to T in the preset chain.
+        Assert.Contains("public StageArgs<T> SetValue(string key)", all);
+        Assert.Contains("public StageArgs<TValue> SetValue<TValue>(string key)", all);
+        Assert.Contains("InternalBuild<TValue>(_key)", all);
+    }
 }
