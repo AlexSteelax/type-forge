@@ -190,6 +190,7 @@ internal static class TypeForgeAnalyzer
             }
 
             var introduced = new List<TypeParamModel>();
+
             foreach (var name in mentioned)
             {
                 if (known.Contains(name))
@@ -281,6 +282,42 @@ internal static class TypeForgeAnalyzer
                     if (tp is not null)
                     {
                         introduced.Add(BuildTypeParam(tp, primary, builder, diagnostics));
+                    }
+                }
+
+                // 3) Generic parameters referenced only by the constraints of the stage's introduced
+                //    generics must be introduced at this stage too. A where clause may only reference
+                //    type parameters in scope at the emission point (entry method / stage struct), so a
+                //    generic that a constraint names cannot stay hidden until a later stage — the
+                //    constrained generic would otherwise get a where clause referencing an undeclared
+                //    name (TFG-broken generated code). The loop grows `introduced`, so the closure is
+                //    transitive (a hoisted generic's own constraints pull in further generics).
+                for (var i = 0; i < introduced.Count; i++)
+                {
+                    if (introduced[i].Symbol is not ITypeParameterSymbol typeParameter)
+                    {
+                        continue;
+                    }
+
+                    var constraintNames = new List<string>();
+                    foreach (var constraint in typeParameter.ConstraintTypes)
+                    {
+                        CollectTypeParameterNames(constraint, constraintNames);
+                    }
+
+                    foreach (var name in constraintNames)
+                    {
+                        if (known.Contains(name))
+                        {
+                            continue;
+                        }
+
+                        known.Add(name);
+                        var tp = primary.TypeParameters.FirstOrDefault(t => t.Name == name);
+                        if (tp is not null)
+                        {
+                            introduced.Add(BuildTypeParam(tp, primary, builder, diagnostics));
+                        }
                     }
                 }
 
@@ -546,11 +583,32 @@ internal static class TypeForgeAnalyzer
     {
         var parts = new List<string>();
 
-        if (tp.HasReferenceTypeConstraint) parts.Add("class");
-        if (tp.HasValueTypeConstraint) parts.Add("struct");
-        if (tp.HasUnmanagedTypeConstraint) parts.Add("unmanaged");
-        if (tp.HasNotNullConstraint) parts.Add("notnull");
-        if (tp.HasConstructorConstraint) parts.Add("new()");
+        if (tp.HasUnmanagedTypeConstraint)
+        {
+            parts.Add("unmanaged");
+        }
+        else if (tp.HasValueTypeConstraint)
+        {
+            parts.Add("struct");
+        }
+        else if (tp.HasReferenceTypeConstraint)
+        {
+            parts.Add(tp.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
+        }
+        else if (tp.HasNotNullConstraint)
+        {
+            parts.Add("notnull");
+        }
+
+        if (tp.HasConstructorConstraint)
+        {
+            parts.Add("new()");
+        }
+
+        if (tp.AllowsRefLikeType)
+        {
+            parts.Add("allows ref struct");
+        }
 
         foreach (var constraint in tp.ConstraintTypes)
         {

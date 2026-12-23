@@ -159,6 +159,9 @@ The generator infers the chain from the primary `[ConstructFor]` method's signat
 - A **generic parameter** tagged `[StepFor(order)]` is introduced by that stage.
 - An **untagged generic parameter** is introduced by the first stage in which it appears in any parameter type
   (first-appearance order). So `T3` in `Func<T1, T3>` at `order 2` is introduced by `SetThird`.
+- A generic parameter referenced **only by another stage generic's constraint** (never by a parameter
+  type) is **hoisted** into the stage that needs it, so the `where` clause stays in scope — the caller
+  then supplies it explicitly at that step (C# does not infer type arguments from constraints).
 - There is no default stage: the first stage is the one with the lowest explicit order.
 - The **terminal build stage** is the trailing "undefined" stage; its non-`[StepFor]` parameters
   become the arguments of the generated build methods.

@@ -340,8 +340,7 @@ public class TypeForgeGeneratorTests
     }
 
     [Fact]
-    public void CustomTypeDefaults_AreEmittedFullyQualified()
-    {
+    public void CustomTypeDefaults_AreEmittedFullyQualified()    {
         // Defaults of custom types (enum member, default(SomeStruct)) referenced by simple name in the
         // source would not resolve in the generated file (no usings, parent namespace) — the generator
         // must emit them with global:: qualification.
@@ -390,5 +389,49 @@ public class TypeForgeGeneratorTests
 
         // The carried builder field resolves through the containing path.
         Assert.Contains("global::Steelax.TypeForge.Generator.Tests.SpoolerContainer.AsyncSpooler<TValue, TKey> _builder;", all);
+    }
+
+    [Fact]
+    public void ConstraintReferencingLaterGeneric_IsHoistedIntoEntryStage()
+    {
+        // TKey is referenced only by TKeySelector's constraint, not by any stage parameter type: the
+        // generator must hoist TKey into the entry stage so the where clause is emitted where TKey is
+        // an in-scope type parameter (otherwise the generated code would not compile).
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("ConstraintForwardingDefinition"));
+
+        Assert.False(run.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
+
+        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
+
+        Assert.Contains("PartitionBy<TKeySelector, TKey>(TKeySelector keySelector)", all);
+        Assert.Contains("StageArgs<TKeySelector, TKey>", all);
+        Assert.Contains("where TKeySelector : struct, global::Steelax.TypeForge.Generator.Tests.Common.IRestrictedStruct<TKey>", all);
+        Assert.Contains("Accumulate<THasher, TGroup, TWarm>", all);
+    }
+
+    [Fact]
+    public void ConstraintModifiers_AreTransferredVerbatim()
+    {
+        // The special constraint modifiers (struct, class, class?, notnull, unmanaged, new(), allows
+        // ref struct) and the type constraints (nullable base, interface, type-parameter reference)
+        // must be reproduced exactly on the generated where clauses.
+        var run = RunGenerator(CommonSource, GetNoCompilationSource("ConstraintTransferDefinition"));
+
+        Assert.False(run.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error), string.Join(";", run.Diagnostics.Select(d => d.ToString())));
+
+        var all = string.Join("\n---\n", run.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString()));
+
+        Assert.Contains("where TStruct : struct", all);
+        Assert.Contains("where TClass : class", all);
+        Assert.Contains("where TClassQ : class?", all);
+        Assert.Contains("where TNotnull : notnull", all);
+        Assert.Contains("where TUnmanaged : unmanaged", all);
+        Assert.Contains("where TNew : new()", all);
+        Assert.Contains("where TAllows : allows ref struct", all);
+        Assert.Contains("where TBase : global::Steelax.TypeForge.Generator.Tests.ConstraintBase?", all);
+        Assert.Contains("where TMapper : global::Steelax.TypeForge.Generator.Tests.Common.IRestrictedStruct<TStruct>", all);
+
+        // unmanaged must not degrade to struct.
+        Assert.DoesNotContain("where TUnmanaged : struct", all);
     }
 }

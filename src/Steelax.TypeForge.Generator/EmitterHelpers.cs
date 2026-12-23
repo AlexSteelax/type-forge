@@ -176,16 +176,22 @@ internal static partial class TypeForgeEmitter
     {
         var parts = new List<string>(4);
 
-        if (symbol.HasValueTypeConstraint)
+        // The special constraints are mutually exclusive (CS0449); `unmanaged` also reports
+        // HasValueTypeConstraint, so it must win over `struct`. `class?` is distinguished from `class`
+        // by the reference-type nullability annotation, and `new()` / `allows ref struct` go last.
+        if (symbol.HasUnmanagedTypeConstraint)
+        {
+            parts.Add("unmanaged");
+        }
+        else if (symbol.HasValueTypeConstraint)
         {
             parts.Add("struct");
         }
         else if (symbol.HasReferenceTypeConstraint)
         {
-            parts.Add("class");
+            parts.Add(symbol.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
         }
-
-        if (symbol.HasNotNullConstraint)
+        else if (symbol.HasNotNullConstraint)
         {
             parts.Add("notnull");
         }
@@ -193,6 +199,16 @@ internal static partial class TypeForgeEmitter
         foreach (var constraint in symbol.ConstraintTypes)
         {
             parts.Add(TypeRenderer.Render(constraint));
+        }
+
+        if (symbol.HasConstructorConstraint)
+        {
+            parts.Add("new()");
+        }
+
+        if (symbol.AllowsRefLikeType)
+        {
+            parts.Add("allows ref struct");
         }
 
         return parts.Count == 0 ? null : $"where {symbol.Name} : {string.Join(", ", parts)}";
